@@ -179,7 +179,7 @@ export function itemSubName(it) {
 export function batchLabel(b, idx) {
   const bits = [];
   if (b.country) bits.push(b.country);
-  if (b.mdate) bits.push(b.mdate);
+  if (b.mdate) bits.push(mdateShort(b.mdate));
   if (!bits.length) bits.push('دفعة');
   return bits.join(' • ');
 }
