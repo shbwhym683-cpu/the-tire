@@ -3,6 +3,7 @@ import {
   state, loadAll, createItem, updateItem, addBatch, updateBatch, moveQty, setBatchQty,
   addImages, deleteImage, setArchived, deleteItemForever, itemById, itemTotal,
   batchesOf, imagesOf, batchImages, imageById, searchItems, stats, logMovement, findDuplicate,
+  withdrawFifo,
 } from './store.js';
 import {
   ui, viewHome, viewInventory, viewItem, viewItemForm, viewMovements, viewReports,
@@ -183,6 +184,15 @@ export function render({ keepScroll = false } = {}) {
   }
   app.innerHTML = html;
   if (!keepScroll) window.scrollTo({ top: 0 });
+  if (ui.jumpBatches && route.name === 'item' && route.id === ui.jumpBatches) {
+    ui.jumpBatches = null;
+    requestAnimationFrame(scrollToBatches);
+  }
+}
+
+function scrollToBatches() {
+  const el = document.getElementById('batches');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function updateStorage() {
@@ -218,19 +228,25 @@ function openQtyModal(itemId, batchId, type) {
     <h3>${isIn ? 'إضافة كمية' : 'سحب كمية'}</h3>
     <div class="sub">${esc(itemName(it))} • الإجمالي الحالي ${fmtNum(itemTotal(itemId))}</div>
     <form data-form="qty" data-item="${itemId}" data-type="${type}">
-      <div class="field">
+      ${isIn ? `<div class="field">
         <label>الدفعة</label>
         <select class="input" name="batch" id="q-batch">
           ${opts}
-          ${isIn ? '<option value="__new">+ دفعة جديدة</option>' : ''}
+          <option value="__new">+ دفعة جديدة</option>
         </select>
       </div>
       <div id="new-batch-fields" class="hidden">
         <div class="grid-2">
           <div class="field"><label>بلد المنشأ</label><input class="input" name="country" placeholder="ألمانيا"></div>
-          <div class="field"><label>تاريخ التصنيع</label><input class="input" name="mdate" placeholder="2024"></div>
+          <div class="field"><label>تاريخ التصنيع</label><input class="input" name="mdate" placeholder="2426"></div>
         </div>
-      </div>
+      </div>` : `<div class="field">
+        <label>من أنهي دفعة؟</label>
+        <select class="input" name="batch" id="q-batch">
+          <option value="">الأقدم الأول (افتراضي)</option>
+          ${usable.map((b) => `<option value="${b.id}">${esc(batchLabel(b))} — متاح ${fmtNum(b.qty)}</option>`).join('')}
+        </select>
+      </div>`}
       <div class="field">
         <label>الكمية</label>
         <input class="input" name="qty" inputmode="numeric" value="1" required>
@@ -489,6 +505,11 @@ document.addEventListener('click', async (e) => {
   if (act === 'mov-type') { ui.movType = el.dataset.v; render(); return; }
   if (act === 'clear-search') { ui.query = ''; render(); return; }
 
+  if (act === 'open-batches') {
+    ui.jumpBatches = id;
+    if (location.hash === `#/item/${id}`) { scrollToBatches(); } else { location.hash = `#/item/${id}`; }
+    return;
+  }
   if (act === 'qty-in' || act === 'qty-out') {
     openQtyModal(id, el.dataset.batch || null, act === 'qty-in' ? 'in' : 'out');
     return;
@@ -888,6 +909,21 @@ document.addEventListener('submit', async (e) => {
       const qty = parseInt(fd.get('qty') || '0', 10) || 0;
       const note = String(fd.get('note') || '').trim();
       if (qty <= 0) { toast('اكتب كمية أكبر من صفر', 'err'); return; }
+      if (type === 'out') {
+        const pick = String(fd.get('batch') || '');
+        if (pick) {
+          const res = await moveQty({ itemId, batchId: pick, type: 'out', qty, note });
+          closeModal();
+          render({ keepScroll: true });
+          toast(`تم سحب ${fmtNum(qty)} — المتبقي ${fmtNum(res.itemAfter)}`, 'ok');
+          return;
+        }
+        const res = await withdrawFifo({ itemId, qty, note });
+        closeModal();
+        render({ keepScroll: true });
+        toast(`تم سحب ${fmtNum(qty)} — المتبقي ${fmtNum(res.itemAfter)}`, 'ok');
+        return;
+      }
       let batchId = fd.get('batch');
       if (batchId === '__new') {
         const b = await addBatch(itemId, {
@@ -926,7 +962,7 @@ document.addEventListener('submit', async (e) => {
       } else {
         const b = await addBatch(itemId, { ...data, qty: 0 });
         if (qty > 0) await moveQty({ itemId, batchId: b.id, type: 'in', qty, note: 'رصيد افتتاحي' });
-        toast('تمت إضافة الدفعة', 'ok');
+        toast('تمت إضافة الدفعة — اضغط «صور» عليها لتحميل صور الشحنة', 'ok');
       }
       closeModal();
       render({ keepScroll: true });
