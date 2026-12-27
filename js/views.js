@@ -65,7 +65,7 @@ export function dataBlock(it, opts = {}) {
     const specList = cleanSpecsList(it.specs);
     return `<div class="datablock compact">
       ${cell('المقاس', sizeLabel(it) || '—')}${cell('الماركة', it.brand || '—')}
-      ${cell('النوع', it.runflat ? 'RUNFLAT' : 'عادي')}${cell('المواصفات', specList.join(' ') || '—')}
+      ${cell('النوع', it.runflat ? 'رن فلات' : 'عادي')}${cell('المواصفات', specList.join(' ') || '—')}
       ${cell('التصنيع', dates.join(' / ') || '—')}${cell('البلد', countries.join(' / ') || '—')}
     </div>`;
   }
@@ -73,7 +73,7 @@ export function dataBlock(it, opts = {}) {
     ['المقاس', sizeLabel(it) || '—'],
     ['الماركة', it.brand || '—'],
     ['الموديل', it.model || '—'],
-    ['النوع', it.runflat ? 'RUNFLAT' : 'عادي'],
+    ['النوع', it.runflat ? 'رن فلات' : 'عادي'],
     ['المواصفات', it.specs || '—'],
     ['تاريخ التصنيع', dates.length ? dates.join(' / ') : '—'],
     ['بلد المنشأ', countries.length ? countries.join(' / ') : '—'],
@@ -254,7 +254,7 @@ export function viewItem(id) {
       <div style="flex:1">
         <div style="font-weight:900;font-size:1.08rem;line-height:1.4" dir="auto">${esc(itemName(it))}</div>
         <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
-          ${statusBadge(st)} ${it.runflat ? '<span class="badge runflat">RUNFLAT</span>' : ''}
+          ${statusBadge(st)} ${it.runflat ? '<span class="badge runflat">رن فلات</span>' : ''}
           ${it.archived ? '<span class="badge arch">مؤرشف</span>' : ''}
         </div>
       </div>
@@ -380,7 +380,7 @@ export function viewItemForm(id) {
       <div class="field">
         <label>النوع</label>
         <div class="seg" id="f-runflat-seg">
-          <button type="button" data-act="seg-runflat" data-v="1" class="${f.runflat ? 'active' : ''}">RUNFLAT</button>
+          <button type="button" data-act="seg-runflat" data-v="1" class="${f.runflat ? 'active' : ''}">رن فلات</button>
           <button type="button" data-act="seg-runflat" data-v="0" class="${!f.runflat ? 'active' : ''}">عادي</button>
         </div>
         <input type="hidden" name="runflat" id="f-runflat" value="${f.runflat ? '1' : '0'}">
