@@ -187,8 +187,9 @@ textarea.input { min-height: 88px; resize: vertical; }
   padding: 9px 11px; font-size: .84rem; line-height: 1.75;
 }
 .datablock .dr { display: flex; gap: 6px; align-items: baseline; }
+.datablock .dv { flex: 1; }
 .datablock .dk { color: var(--muted); min-width: 86px; flex: 0 0 86px; }
-.datablock .dv { font-weight: 700; overflow-wrap: anywhere; }
+.datablock .dv { font-weight: 700; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: left; }
 .datablock.compact {
   padding: 8px 10px; font-size: .78rem; line-height: 1.55;
   display: flex; flex-wrap: wrap; gap: 1px 12px;
