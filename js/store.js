@@ -26,6 +26,7 @@ export async function loadAll() {
     defaultMin: Number(await db.getSetting('defaultMin', 2)) || 0,
   };
   buildIndex();
+  await ensureBatches();
   state.ready = true;
   fixRunflatTypes();
 }
@@ -273,6 +274,60 @@ export async function moveQty({ itemId, batchId, type, qty, note = '' }) {
     type, qty: amount, before, after, itemBefore, itemAfter, note,
   });
   return { after, itemAfter };
+}
+
+// سحب من الصنف: بيتخصم من أقدم دفعة للأحدث، وكل دفعة ليها حركة
+export async function withdrawFifo({ itemId, qty, note = '' }) {
+  const item = itemById(itemId);
+  if (!item) throw new Error('الصنف غير موجود');
+  const amount = Math.floor(Number(qty));
+  if (!amount || amount <= 0) throw new Error('اكتب كمية صحيحة أكبر من صفر');
+  const available = itemTotal(itemId);
+  if (amount > available) {
+    throw new Error(`الكمية المتاحة ${available} فردة فقط — لا يمكن سحب ${amount}`);
+  }
+  const bs = batchesOf(itemId)
+    .filter((b) => Number(b.qty) > 0)
+    .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+  let left = amount;
+  const used = [];
+  for (const b of bs) {
+    if (left <= 0) break;
+    const before = Number(b.qty) || 0;
+    const take = Math.min(before, left);
+    const itemBefore = itemTotal(itemId);
+    await updateBatch(b.id, { qty: before - take });
+    const itemAfter = itemTotal(itemId);
+    await logMovement({
+      itemId, itemName: itemName(item), batchId: b.id,
+      batchLabel: [b.country, b.mdate].filter(Boolean).join(' • ') || 'دفعة',
+      type: 'out', qty: take, before, after: before - take, itemBefore, itemAfter, note,
+    });
+    used.push({ batchId: b.id, take });
+    left -= take;
+  }
+  return { itemAfter: itemTotal(itemId), used };
+}
+
+// تحويل البيانات القديمة: أي صنف ملوش دفعات ياخد دفعة واحدة ببياناته القديمة
+export async function ensureBatches() {
+  const has = new Set(state.batches.map((b) => b.itemId));
+  for (const it of state.items) {
+    if (has.has(it.id)) continue;
+    const now = it.createdAt || new Date().toISOString();
+    const b = {
+      id: uid(), itemId: it.id,
+      country: it.country || '', mdate: it.mdate || '',
+      qty: Number(it.qty) || 0, notes: '',
+      createdAt: now, updatedAt: now,
+    };
+    try {
+      await db.put('batches', b);
+      state.batches.push(b);
+      has.add(it.id);
+    } catch (e) { /* ignore */ }
+  }
+  buildIndex();
 }
 
 export async function setBatchQty(batchId, newQty, note = 'تعديل كمية بصلاحية إدارية') {
