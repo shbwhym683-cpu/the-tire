@@ -11,7 +11,7 @@ export const ui = {
   query: '', status: 'all', sort: 'relevance',
   movQuery: '', movType: 'all', movFrom: '', movTo: '',
   pendingImages: [],
-  formSizeTouched: false,
+  formDraft: null,
 };
 
 const urlCache = new Map();
@@ -339,7 +339,15 @@ function batchCard(b, it) {
 export function viewItemForm(id) {
   const it = id ? itemById(id) : null;
   const imgs = id ? imagesOf(id) : [];
-  const sizeVal = it && (it.width || it.height || it.rim) ? sizeLabel(it) : '';
+  const draft = ui.formDraft && (ui.formDraft.id || '') === (id || '') ? ui.formDraft : null;
+  const base = {
+    width: it?.width || '', height: it?.height || '', rim: it?.rim || '',
+    brand: it?.brand || '', model: it?.model || '', specs: it?.specs || '',
+    code: it?.code || '', notes: it?.notes || '', minQty: it?.minQty ?? '',
+    runflat: !!it?.runflat, size: it && (it.width || it.height || it.rim) ? sizeLabel(it) : '',
+    b_country: '', b_mdate: '', b_qty: '',
+  };
+  const f = draft ? { ...base, ...draft } : base;
   return `
   <form data-form="item" data-id="${id || ''}" autocomplete="off">
     <div class="card" style="border-color:rgba(245,165,36,.4)">
@@ -355,34 +363,34 @@ export function viewItemForm(id) {
     <div class="card">
       <div class="field">
         <label>المقاس (اكتبه بأي شكل)</label>
-        <input class="input" id="f-size" data-act="size-input" value="${esc(ui.formSizeTouched || !it ? '' : sizeVal)}"
+        <input class="input" id="f-size" data-act="size-input" value="${esc(f.size || '')}"
           placeholder="275/35/21" inputmode="numeric">
         <div class="hint" id="size-hint">مثال: 275/35/21 — أو 275/35 ZR21 — أو 275/35R21 — أو 275 35 21</div>
       </div>
       <div class="grid-3">
-        <div class="field"><label>العرض</label><input class="input" id="f-width" name="width" value="${esc(it?.width || '')}" inputmode="numeric" placeholder="255"></div>
-        <div class="field"><label>الارتفاع</label><input class="input" id="f-height" name="height" value="${esc(it?.height || '')}" inputmode="numeric" placeholder="40"></div>
-        <div class="field"><label>الجنط</label><input class="input" id="f-rim" name="rim" value="${esc(it?.rim || '')}" inputmode="numeric" placeholder="20"></div>
+        <div class="field"><label>العرض</label><input class="input" id="f-width" name="width" value="${esc(f.width)}" inputmode="numeric" placeholder="255"></div>
+        <div class="field"><label>الارتفاع</label><input class="input" id="f-height" name="height" value="${esc(f.height)}" inputmode="numeric" placeholder="40"></div>
+        <div class="field"><label>الجنط</label><input class="input" id="f-rim" name="rim" value="${esc(f.rim)}" inputmode="numeric" placeholder="20"></div>
       </div>
       <div class="grid-2">
-        <div class="field"><label>الماركة</label><input class="input" name="brand" value="${esc(it?.brand || '')}" placeholder="PIRELLI"></div>
-        <div class="field"><label>الموديل</label><input class="input" name="model" value="${esc(it?.model || '')}" placeholder="P ZERO"></div>
+        <div class="field"><label>الماركة</label><input class="input" name="brand" value="${esc(f.brand)}" placeholder="PIRELLI"></div>
+        <div class="field"><label>الموديل</label><input class="input" name="model" value="${esc(f.model)}" placeholder="P ZERO"></div>
       </div>
       <div class="field">
         <label>النوع</label>
         <div class="seg" id="f-runflat-seg">
-          <button type="button" data-act="seg-runflat" data-v="1" class="${it?.runflat ? 'active' : ''}">RUNFLAT</button>
-          <button type="button" data-act="seg-runflat" data-v="0" class="${!it?.runflat ? 'active' : ''}">عادي</button>
+          <button type="button" data-act="seg-runflat" data-v="1" class="${f.runflat ? 'active' : ''}">RUNFLAT</button>
+          <button type="button" data-act="seg-runflat" data-v="0" class="${!f.runflat ? 'active' : ''}">عادي</button>
         </div>
-        <input type="hidden" name="runflat" id="f-runflat" value="${it?.runflat ? '1' : '0'}">
+        <input type="hidden" name="runflat" id="f-runflat" value="${f.runflat ? '1' : '0'}">
       </div>
       <div class="grid-2">
-        <div class="field"><label>المواصفات (SI وغيره)</label><input class="input" name="specs" value="${esc(it?.specs || '')}" placeholder="SI 100Y"></div>
-        <div class="field"><label>رقم الصنف الداخلي</label><input class="input" name="code" value="${esc(it?.code || '')}" placeholder="T-0001"></div>
+        <div class="field"><label>المواصفات (SI وغيره)</label><input class="input" name="specs" value="${esc(f.specs)}" placeholder="SI 100Y"></div>
+        <div class="field"><label>رقم الصنف الداخلي</label><input class="input" name="code" value="${esc(f.code)}" placeholder="T-0001"></div>
       </div>
       <div class="grid-2">
-        <div class="field"><label>حد التنبيه (فردة)</label><input class="input" name="minQty" value="${it?.minQty ?? ''}" inputmode="numeric" placeholder="${state.settings.defaultMin}"></div>
-        <div class="field"><label>ملاحظات</label><input class="input" name="notes" value="${esc(it?.notes || '')}" placeholder="اختياري"></div>
+        <div class="field"><label>حد التنبيه (فردة)</label><input class="input" name="minQty" value="${esc(f.minQty)}" inputmode="numeric" placeholder="${state.settings.defaultMin}"></div>
+        <div class="field"><label>ملاحظات</label><input class="input" name="notes" value="${esc(f.notes)}" placeholder="اختياري"></div>
       </div>
     </div>
 
@@ -408,10 +416,10 @@ export function viewItemForm(id) {
     <div class="section-title"><h2>أول دفعة (اختياري)</h2></div>
     <div class="card">
       <div class="grid-2">
-        <div class="field"><label>بلد المنشأ</label><input class="input" name="b_country" placeholder="ألمانيا"></div>
-        <div class="field"><label>تاريخ التصنيع</label><input class="input" name="b_mdate" placeholder="2024 أو 2024-W12"></div>
+        <div class="field"><label>بلد المنشأ</label><input class="input" name="b_country" value="${esc(f.b_country)}" placeholder="ألمانيا"></div>
+        <div class="field"><label>تاريخ التصنيع</label><input class="input" name="b_mdate" value="${esc(f.b_mdate)}" placeholder="2426 أو 2026-24"></div>
       </div>
-      <div class="field"><label>الكمية الافتتاحية</label><input class="input" name="b_qty" inputmode="numeric" placeholder="0"></div>
+      <div class="field"><label>الكمية الافتتاحية</label><input class="input" name="b_qty" inputmode="numeric" value="${esc(f.b_qty)}" placeholder="0"></div>
     </div>` : ''}
 
     <div class="sticky-actions">

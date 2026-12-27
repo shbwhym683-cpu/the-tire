@@ -57,6 +57,20 @@ function askConfirm({ title, text = '', okLabel = 'تأكيد', danger = false }
 }
 
 // ---------- اختيار ملفات ----------
+function captureDraft(form) {
+  if (!form) return;
+  const fd = new FormData(form);
+  const d = {};
+  for (const k of ['width', 'height', 'rim', 'brand', 'model', 'specs', 'code', 'notes', 'minQty', 'b_country', 'b_mdate', 'b_qty']) {
+    if (fd.has(k)) d[k] = String(fd.get(k) ?? '');
+  }
+  d.runflat = fd.get('runflat') === '1';
+  const sizeEl = form.querySelector('#f-size');
+  if (sizeEl) d.size = sizeEl.value;
+  if (form.dataset.id) d.id = form.dataset.id;
+  ui.formDraft = d;
+}
+
 function pickFiles({ multiple = true } = {}) {
   return new Promise((resolve) => {
     const input = document.createElement('input');
@@ -448,6 +462,7 @@ document.addEventListener('click', async (e) => {
     if (!files.length) return;
     if (act === 'pick-form-images') {
       const { compressImage, makeThumb } = await import('./util.js');
+      captureDraft(document.querySelector('form[data-form="item"]'));
       for (const f of files) {
         const blob = await compressImage(f);
         const thumb = await makeThumb(blob);
@@ -464,6 +479,7 @@ document.addEventListener('click', async (e) => {
   }
 
   if (act === 'del-pending') {
+    captureDraft(document.querySelector('form[data-form="item"]'));
     const i = Number(el.dataset.idx);
     const p = ui.pendingImages[i];
     if (p) { URL.revokeObjectURL(p.url); ui.pendingImages.splice(i, 1); }
@@ -735,6 +751,7 @@ document.addEventListener('submit', async (e) => {
           if (qty > 0) await moveQty({ itemId, batchId: b.id, type: 'in', qty, note: 'رصيد افتتاحي' });
         }
       }
+      ui.formDraft = null;
       location.hash = `#/item/${itemId}`;
       toast(editingId ? 'تم حفظ التعديلات' : 'تم إضافة الصنف', 'ok');
       return;
@@ -827,6 +844,7 @@ document.getElementById('installbar')?.addEventListener('click', (e) => {
 window.addEventListener('hashchange', () => {
   ui.pendingImages.forEach((p) => URL.revokeObjectURL(p.url));
   ui.pendingImages = [];
+  ui.formDraft = null;
   render();
 });
 
