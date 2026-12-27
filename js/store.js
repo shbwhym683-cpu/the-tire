@@ -1,6 +1,6 @@
 // الحالة والعمليات: أصناف، دفعات، صور، حركات، بحث
 import * as db from './db.js';
-import { normText, normCompact, itemName, uid, sizeLabel, sizeVariants, compressImage, makeThumb } from './util.js';
+import { normText, normCompact, itemName, uid, sizeLabel, sizeVariants, compressImage, makeThumb, hasRunflatSpec } from './util.js';
 
 export const state = {
   items: [],
@@ -27,6 +27,18 @@ export async function loadAll() {
   };
   buildIndex();
   state.ready = true;
+  fixRunflatTypes();
+}
+
+// تصحيح نوع الأصناف القديمة اللي مواصفاتها فيها RUN FLAT / R-F
+export async function fixRunflatTypes() {
+  for (const it of state.items) {
+    if (!it.runflat && hasRunflatSpec(it.specs)) {
+      it.runflat = true;
+      try { await db.put('items', it); } catch (e) { /* ignore */ }
+    }
+  }
+  buildIndex();
 }
 
 export function buildIndex() {
