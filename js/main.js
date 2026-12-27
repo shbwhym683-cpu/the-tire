@@ -1021,8 +1021,16 @@ async function boot() {
   render();
   if ('serviceWorker' in navigator) {
     try {
+      const hadController = !!navigator.serviceWorker.controller;
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloaded) return;
+        reloaded = true;
+        location.reload();
+      });
       const reg = await navigator.serviceWorker.register('sw.js');
       if (reg.waiting) reg.waiting.postMessage('skip');
+      reg.update();
     } catch (e) { console.warn('SW', e); }
   }
 }
