@@ -574,7 +574,7 @@ const ICONS = {
   down: '<path d="M12 4v15M6 13l6 6 6-6"/>',
 };
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 export const BUILD_DATE = '2026-12-27';
 
 export function icon(name, size = 20) {
@@ -601,6 +601,17 @@ export function normalizeMdate(raw) {
     if (wk >= 1 && wk <= 53) return `${m[1]}${m[2]}`;
   }
   return raw.trim();
+}
+
+export function mdateShort(v) {
+  const t = toAsciiDigits(v || '').trim();
+  if (/^(19|20)\d{2}$/.test(t)) return t;
+  const m = t.match(/^(\d{2})(\d{2})$/);
+  if (m) {
+    const wk = parseInt(m[1], 10), yr = 2000 + parseInt(m[2], 10);
+    if (wk >= 1 && wk <= 53) return `أسبوع ${wk} ${yr}`;
+  }
+  return t;
 }
 
 export function mdateLabel(v) {
