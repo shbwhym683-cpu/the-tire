@@ -5,7 +5,7 @@ import {
 } from './store.js';
 import {
   esc, fmtNum, fmtDateTime, fmtDateShort, sizeLabel, itemName, batchLabel, toAsciiDigits, icon, mdateLabel,
-  APP_VERSION, BUILD_DATE,
+  APP_VERSION, BUILD_DATE, cleanSpecsList,
 } from './util.js';
 
 export const ui = {
@@ -62,7 +62,9 @@ export function dataBlock(it, opts = {}) {
       const dir = /[\u0600-\u06FF]/.test(String(v)) ? 'rtl' : 'ltr';
       return `<span class="dc"><i>${k}:</i> <b dir="${dir}">${esc(v)}</b></span>`;
     };
-    const typeSpecs = [it.runflat ? 'RUNFLAT' : 'عادي', it.specs || ''].filter(Boolean).join(' · ');
+    const specList = cleanSpecsList(it.specs);
+    const hasRf = specList.some((t) => /^(RUNFLAT|RFT|RF|ZP|SSR|ROF)$/i.test(t.replace(/[\s\-_.]/g, '')));
+    const typeSpecs = [it.runflat && !hasRf ? 'RUNFLAT' : '', specList.join(' ')].filter(Boolean).join(' ') || (it.runflat ? 'RUNFLAT' : 'عادي');
     return `<div class="datablock compact">
       ${cell('المقاس', sizeLabel(it) || '—')}${cell('الماركة', it.brand || '—')}
       ${cell('النوع', typeSpecs)}${cell('التصنيع', dates.join(' / ') || '—')}

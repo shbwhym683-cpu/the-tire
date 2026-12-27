@@ -132,6 +132,28 @@ export function sizeSymbol(raw) {
   return m ? m[1] : '';
 }
 
+export function cleanSpecsList(specs) {
+  let t = String(specs || '').toUpperCase();
+  t = t.replace(/RUN\s*-?\s*FLAT/g, 'RUNFLAT');
+  const tokens = t.split(/[·,•\/|]+|\s+/).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  const seen = new Set();
+  for (const tok of tokens) {
+    const key = tok.replace(/[\s\-_.]/g, '');
+    if (key === 'R' || key === 'ZR') continue;
+    const isRunflat = /^(RUNFLAT|RFT|RF|ZP|SSR|ROF)$/.test(key);
+    const norm = isRunflat ? 'RUNFLAT' : key;
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(tok);
+  }
+  return out;
+}
+
+export function hasRunflatSpec(specs) {
+  return cleanSpecsList(specs).some((t) => /^(RUNFLAT|RFT|RF|ZP|SSR|ROF)$/i.test(t.replace(/[\s\-_.]/g, '')));
+}
+
 export function itemName(it) {
   if (!it) return '';
   const parts = [];
@@ -139,11 +161,10 @@ export function itemName(it) {
   if (s) parts.push(s);
   if (it.brand) parts.push(String(it.brand).toUpperCase());
   if (it.model) parts.push(String(it.model).toUpperCase());
-  if (it.runflat) parts.push('RUNFLAT');
-  if (it.specs) {
-    const clean = String(it.specs).split(/[\s·,]+/).filter((t) => t && !/^(R|ZR)$/i.test(t)).join(' ');
-    if (clean) parts.push(clean.toUpperCase());
-  }
+  const specsList = cleanSpecsList(it.specs);
+  const specsHasRf = specsList.some((t) => /^(RUNFLAT|RFT|RF|ZP|SSR|ROF)$/i.test(t.replace(/[\s\-_.]/g, '')));
+  if (it.runflat && !specsHasRf) parts.push('RUNFLAT');
+  if (specsList.length) parts.push(specsList.join(' ').toUpperCase());
   if (!parts.length) parts.push(it.code ? `صنف ${it.code}` : 'صنف بدون بيانات');
   return parts.join(' ');
 }
