@@ -4,7 +4,7 @@ import {
   batchesOf, imagesOf, batchImages, imageById, itemById, itemTotal, minQtyOf,
 } from './store.js';
 import {
-  esc, fmtNum, fmtDateTime, fmtDateShort, sizeLabel, itemName, batchLabel, toAsciiDigits, icon,
+  esc, fmtNum, fmtDateTime, fmtDateShort, sizeLabel, itemName, batchLabel, toAsciiDigits, icon, mdateLabel,
 } from './util.js';
 
 export const ui = {
@@ -55,7 +55,7 @@ function coverImage(itemId) {
 export function dataBlock(it, opts = {}) {
   const bs = batchesOf(it.id);
   const countries = [...new Set(bs.map((b) => b.country).filter(Boolean))];
-  const dates = [...new Set(bs.map((b) => b.mdate).filter(Boolean))];
+  const dates = [...new Set(bs.map((b) => b.mdate).filter(Boolean))].map(mdateLabel);
   if (opts.compact) {
     const cell = (k, v) => {
       const dir = /[\u0600-\u06FF]/.test(String(v)) ? 'rtl' : 'ltr';
@@ -319,7 +319,7 @@ function batchCard(b, it) {
     </div>
     <div class="row">
       ${b.country ? `<span>البلد: <b>${esc(b.country)}</b></span>` : ''}
-      ${b.mdate ? `<span>تاريخ التصنيع: <b>${esc(b.mdate)}</b></span>` : ''}
+      ${b.mdate ? `<span>تاريخ التصنيع: <b>${esc(mdateLabel(b.mdate))}</b></span>` : ''}
       ${b.notes ? `<span>ملاحظات: <b>${esc(b.notes)}</b></span>` : ''}
     </div>
     ${imgs.length ? `<div class="gallery" style="grid-template-columns:repeat(auto-fill,minmax(64px,1fr));margin-bottom:8px">
@@ -356,8 +356,8 @@ export function viewItemForm(id) {
       <div class="field">
         <label>المقاس (اكتبه بأي شكل)</label>
         <input class="input" id="f-size" data-act="size-input" value="${esc(ui.formSizeTouched || !it ? '' : sizeVal)}"
-          placeholder="255/40 R20" inputmode="numeric">
-        <div class="hint" id="size-hint">مثال: 255/40 R20 — أو 255 40 20 — أو 2554020 — أو 255-40-20</div>
+          placeholder="275/35/21" inputmode="numeric">
+        <div class="hint" id="size-hint">مثال: 275/35/21 — أو 275/35 ZR21 — أو 275/35R21 — أو 275 35 21</div>
       </div>
       <div class="grid-3">
         <div class="field"><label>العرض</label><input class="input" id="f-width" name="width" value="${esc(it?.width || '')}" inputmode="numeric" placeholder="255"></div>

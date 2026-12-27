@@ -73,7 +73,7 @@ export function todayISO() {
 // يحوّل أي كتابة للمقاس إلى عرض/ارتفاع/جنط
 export function parseSizeInput(input) {
   const raw = toAsciiDigits(input || '').trim();
-  if (!raw) return { width: '', height: '', rim: '' };
+  if (!raw) return { width: '', height: '', rim: '', symbol: '' };
   const groups = raw.match(/\d+(?:\.\d+)?/g) || [];
   let width = '', height = '', rim = '';
 
@@ -103,7 +103,7 @@ export function parseSizeInput(input) {
       width = a;
     }
   }
-  return { width, height, rim };
+  return { width, height, rim, symbol: sizeSymbol(raw) };
 }
 
 export function sizeLabel(it) {
@@ -112,7 +112,24 @@ export function sizeLabel(it) {
   const h = it.height || '';
   const r = it.rim || '';
   if (!w && !h && !r) return '';
-  return `${w || '؟'}/${h || '؟'} R${r || '؟'}`;
+  return `${w || '؟'}/${h || '؟'}/${r || '؟'}`;
+}
+
+// كل أشكال كتابة المقاس — للبحث
+export function sizeVariants(it) {
+  const w = it.width || '', h = it.height || '', r = it.rim || '';
+  if (!w && !h && !r) return [];
+  return [
+    `${w}/${h}/${r}`, `${w}/${h} R${r}`, `${w}/${h} ZR${r}`, `${w}/${h}R${r}`, `${w}/${h}ZR${r}`,
+    `${w} ${h} ${r}`, `${w}${h}${r}`, `${w}${h}R${r}`, `${w}${h}ZR${r}`, `${w}-${h}-${r}`,
+  ];
+}
+
+// رمز التركيب R / ZR لو مكتوب
+export function sizeSymbol(raw) {
+  const t = toAsciiDigits(raw || '').toUpperCase();
+  const m = t.match(/(ZR|R)\s*-?\s*\d{2}\b/) || t.match(/(ZR|R)\d{2}\b/);
+  return m ? m[1] : '';
 }
 
 export function itemName(it) {
@@ -123,7 +140,10 @@ export function itemName(it) {
   if (it.brand) parts.push(String(it.brand).toUpperCase());
   if (it.model) parts.push(String(it.model).toUpperCase());
   if (it.runflat) parts.push('RUNFLAT');
-  if (it.specs) parts.push(String(it.specs).toUpperCase());
+  if (it.specs) {
+    const clean = String(it.specs).split(/[\s·,]+/).filter((t) => t && !/^(R|ZR)$/i.test(t)).join(' ');
+    if (clean) parts.push(clean.toUpperCase());
+  }
   if (!parts.length) parts.push(it.code ? `صنف ${it.code}` : 'صنف بدون بيانات');
   return parts.join(' ');
 }
@@ -300,12 +320,13 @@ function pickCountry(s) {
 export function parsePasteLine(raw) {
   let s = ' ' + toAsciiDigits(raw || '').toUpperCase().replace(/[\u060C,]/g, ' ') + ' ';
   const out = {
-    width: '', height: '', rim: '', brand: '', model: '', runflat: false,
+    width: '', height: '', rim: '', symbol: '', brand: '', model: '', runflat: false,
     specs: '', country: '', mdate: '', leftover: [], sizeText: '',
   };
   if (!s.trim()) return out;
 
   const sizePats = [
+    /(\d{3})\s*\/\s*(\d{2,3})\s*\/\s*(\d{2})\b/,
     /(\d{3})\s*\/\s*(\d{2,3})\s*(?:Z?R)\s*(\d{2})\b/,
     /(\d{3})\s+(\d{2,3})\s+(?:Z?R)?\s*(\d{2})\b/,
     /(\d{3})\s*-\s*(\d{2,3})\s*-\s*(\d{2})\b/,
@@ -316,6 +337,8 @@ export function parsePasteLine(raw) {
     if (m) {
       out.width = m[1]; out.height = m[2]; out.rim = m[3];
       out.sizeText = m[0].trim();
+      const sym = sizeSymbol(m[0]);
+      if (sym) out.symbol = sym;
       s = s.replace(m[0], ' ');
       break;
     }
@@ -381,6 +404,9 @@ export function parsePasteLine(raw) {
     }
   }
   out.specs = specs.join(' ');
+  if (out.symbol && !out.specs.split(/[\s·,]+/).includes(out.symbol)) {
+    out.specs = [out.symbol, out.specs].filter(Boolean).join(' ');
+  }
   if (!out.brand && rest.length) {
     out.brand = rest.shift();
   }
@@ -426,7 +452,7 @@ for (const [k, v] of Object.entries(RAW_KEYS)) KEY_MAP[normKey(k)] = v;
 export function parsePasteBlock(text) {
   const raw = String(text || '').trim();
   const res = {
-    width: null, height: null, rim: null, brand: null, model: null, runflat: null,
+    width: null, height: null, rim: null, symbol: null, brand: null, model: null, runflat: null,
     specs: null, country: null, mdate: null, code: null, notes: null, qty: null,
     nameLine: null, review: [], leftover: [], mode: 'line', parsed: 0,
   };
@@ -454,6 +480,7 @@ export function parsePasteBlock(text) {
       if (field === 'size') {
         const p = parseSizeInput(value);
         res.width = p.width; res.height = p.height; res.rim = p.rim;
+        if (p.symbol) res.symbol = p.symbol;
         continue;
       }
       if (field === 'qty') {
@@ -477,9 +504,14 @@ export function parsePasteBlock(text) {
     if (!res.specs && p.specs) res.specs = p.specs;
     if (!res.country && p.country) res.country = p.country;
     if (!res.mdate && p.mdate) res.mdate = p.mdate;
+    if (!res.symbol && p.symbol) res.symbol = p.symbol;
     if (!res.leftover.length) res.leftover = p.leftover;
   }
 
+  if (res.symbol) {
+    const parts = String(res.specs || '').split(/[\s·,]+/).filter(Boolean);
+    if (!parts.includes(res.symbol)) res.specs = [res.symbol, res.specs].filter(Boolean).join(' ');
+  }
   if (!res.width && !res.height && !res.rim && !res.review.includes('size')) res.review.push('size');
   if (!res.brand && !res.review.includes('brand')) res.review.push('brand');
   if (!res.runflat && res.runflat !== false && !res.review.includes('runflat')) { /* النوع عادي افتراضيًا */ }
@@ -513,4 +545,37 @@ const ICONS = {
 
 export function icon(name, size = 20) {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-0.18em">${ICONS[name] || ''}</svg>`;
+}
+
+
+// ---- تاريخ التصنيع: 2426 = 2026 أسبوع 24 ----
+export function normalizeMdate(raw) {
+  const t = toAsciiDigits(raw || '').trim().toUpperCase();
+  if (!t) return '';
+  const cleaned = t
+    .replace(/[()\[\]]/g, ' ')
+    .replace(/الأسبوع|اسبوع|WEEK|WK|W/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  let m;
+  if (/^20\d{2}$/.test(cleaned)) return cleaned;
+  if ((m = cleaned.match(/^(20\d{2})\s*[-/ ]?\s*(\d{1,2})$/))) return `${String(m[2]).padStart(2, '0')}${m[1].slice(2)}`;
+  if ((m = cleaned.match(/^(\d{1,2})\s*[/-]\s*(20\d{2})$/))) return `${String(m[1]).padStart(2, '0')}${m[2].slice(2)}`;
+  if ((m = cleaned.match(/^(\d{1,2})\s*[/-]\s*(\d{2})$/))) return `${String(m[1]).padStart(2, '0')}${m[2]}`;
+  if ((m = cleaned.match(/^(\d{2})(\d{2})$/))) {
+    const wk = parseInt(m[1], 10);
+    if (wk >= 1 && wk <= 53) return `${m[1]}${m[2]}`;
+  }
+  return raw.trim();
+}
+
+export function mdateLabel(v) {
+  const t = toAsciiDigits(v || '').trim();
+  if (/^(19|20)\d{2}$/.test(t)) return t;
+  const m = t.match(/^(\d{2})(\d{2})$/);
+  if (m) {
+    const wk = parseInt(m[1], 10), yr = 2000 + parseInt(m[2], 10);
+    if (wk >= 1 && wk <= 53) return `${t} · ${yr} أسبوع ${wk}`;
+  }
+  return t;
 }

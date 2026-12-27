@@ -1,6 +1,6 @@
 // الحالة والعمليات: أصناف، دفعات، صور، حركات، بحث
 import * as db from './db.js';
-import { normText, normCompact, itemName, uid, sizeLabel, compressImage, makeThumb } from './util.js';
+import { normText, normCompact, itemName, uid, sizeLabel, sizeVariants, compressImage, makeThumb } from './util.js';
 
 export const state = {
   items: [],
@@ -47,7 +47,7 @@ export function buildIndex() {
     const dates = [...new Set(bs.map((b) => b.mdate).filter(Boolean))];
     const name = itemName(it);
     const hay = normText([
-      name, sizeLabel(it), it.code, it.brand, it.model, it.specs, it.notes,
+      name, sizeLabel(it), sizeVariants(it).join(' '), it.code, it.brand, it.model, it.specs, it.notes,
       it.runflat ? 'runflat رنفلات' : 'عادي',
       countries.join(' '), dates.join(' '), bs.map((b) => b.notes || '').join(' '),
     ].join(' '));
@@ -57,6 +57,7 @@ export function buildIndex() {
       sizeCompact: normCompact(sizeLabel(it)),
       sizeText: normText(sizeLabel(it)).replace(/[^\p{L}\p{N}]/gu, ''),
       sizeDigits: sizeLabel(it).replace(/\D/g, ''),
+      sizeCompacts: [...new Set(sizeVariants(it).map(normCompact))],
       brandCompact: normCompact(it.brand || ''),
       modelCompact: normCompact(it.model || ''),
       codeCompact: normCompact(it.code || ''),
@@ -107,17 +108,18 @@ export function searchItems(query, opts = {}) {
     if (status !== 'all' && status !== st) continue;
 
     let score = 0;
+    const sc = idx.sizeCompacts || [];
+    const sizeEq = sc.includes(qc) || (idx.sizeDigits && idx.sizeDigits === qc);
+    const sizePrefix = sc.some((v) => v.startsWith(qc)) || (idx.sizeDigits || '').startsWith(qc);
+    const sizeHas = sc.some((v) => v.includes(qc)) || (idx.sizeDigits || '').includes(qc);
     if (qc) {
       if (normCompact(idx.name) === qc) score = 100;
       else if (idx.codeCompact && idx.codeCompact === qc) score = 96;
-      else if (idx.sizeCompact && idx.sizeCompact === qc) score = 94;
-      else if (idx.sizeDigits && idx.sizeDigits === qc) score = 93;
-      else if (idx.sizeCompact && idx.sizeCompact.startsWith(qc)) score = 82;
-      else if (idx.sizeDigits && idx.sizeDigits.startsWith(qc)) score = 81;
+      else if (sizeEq) score = 94;
+      else if (sizePrefix) score = 82;
       else if (idx.sizeText && idx.sizeText.startsWith(qc)) score = 78;
       else if (idx.sizeText && idx.sizeText.includes(qc)) score = 70;
-      else if (idx.sizeCompact && idx.sizeCompact.includes(qc)) score = 66;
-      else if (idx.sizeDigits && idx.sizeDigits.includes(qc)) score = 65;
+      else if (sizeHas) score = 66;
       else if (idx.brandCompact && idx.brandCompact.startsWith(qc)) score = 60;
       else if (idx.modelCompact && idx.modelCompact.startsWith(qc)) score = 56;
       else if (idx.hayCompact.includes(qc)) score = 44;

@@ -12,7 +12,7 @@ import {
 import {
   esc, fmtNum, fmtDateTime, itemName, batchLabel, sizeLabel, parseSizeInput, icon,
   toCSV, downloadText, downloadBlob, blobToDataURL, dataURLToBlob, todayISO, uid,
-  parsePasteLine, parsePasteBlock,
+  parsePasteLine, parsePasteBlock, normalizeMdate,
 } from './util.js';
 
 const app = document.getElementById('app');
@@ -507,7 +507,7 @@ document.addEventListener('click', async (e) => {
       });
     if (p.width || p.height || p.rim) {
       const sizeEl = form.querySelector('#f-size');
-      if (sizeEl) sizeEl.value = `${p.width || '?'}/${p.height || '?'} R${p.rim || '?'}`;
+      if (sizeEl) sizeEl.value = `${p.width || '?'}/${p.height || '?'}/${p.rim || '?'}`;
     }
     if (p.runflat !== null) {
       const b = form.querySelector(`[data-act="seg-runflat"][data-v="${p.runflat ? '1' : '0'}"]`);
@@ -521,7 +521,7 @@ document.addEventListener('click', async (e) => {
     });
     const label = { size: 'المقاس', brand: 'الماركة', model: 'الموديل', runflat: 'النوع', specs: 'المواصفات', country: 'بلد المنشأ', mdate: 'تاريخ التصنيع', code: 'رقم الصنف', qty: 'الكمية' };
     const valOf = {
-      size: p.width ? `${p.width}/${p.height} R${p.rim}` : '',
+      size: p.width ? `${p.width}/${p.height}/${p.rim}` : '',
       brand: p.brand, model: p.model,
       runflat: p.runflat === null ? '' : (p.runflat ? 'RUNFLAT' : 'عادي'),
       specs: p.specs, country: p.country, mdate: p.mdate, code: p.code, qty: p.qty,
@@ -728,7 +728,7 @@ document.addEventListener('submit', async (e) => {
       }
       if (!editingId) {
         const country = String(fd.get('b_country') || '').trim();
-        const mdate = String(fd.get('b_mdate') || '').trim();
+        const mdate = normalizeMdate(fd.get('b_mdate'));
         const qty = parseInt(fd.get('b_qty') || '0', 10) || 0;
         if (country || mdate || qty > 0) {
           const b = await addBatch(itemId, { country, mdate, qty: 0 });
@@ -751,7 +751,7 @@ document.addEventListener('submit', async (e) => {
       if (batchId === '__new') {
         const b = await addBatch(itemId, {
           country: String(fd.get('country') || '').trim(),
-          mdate: String(fd.get('mdate') || '').trim(),
+          mdate: normalizeMdate(fd.get('mdate')),
           qty: 0,
         });
         batchId = b.id;
@@ -771,7 +771,7 @@ document.addEventListener('submit', async (e) => {
       const batchId = form.dataset.id;
       const data = {
         country: String(fd.get('country') || '').trim(),
-        mdate: String(fd.get('mdate') || '').trim(),
+        mdate: normalizeMdate(fd.get('mdate')),
         notes: String(fd.get('notes') || '').trim(),
       };
       const qty = parseInt(fd.get('qty') || '0', 10) || 0;
