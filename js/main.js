@@ -287,7 +287,7 @@ function openDuplicateModal(dup, form) {
       <div class="dr"><span class="dk">المقاس:</span><span class="dv" dir="ltr">${esc(sizeLabel(dup))}</span></div>
       <div class="dr"><span class="dk">الماركة:</span><span class="dv" dir="ltr">${esc(dup.brand || '—')}</span></div>
       <div class="dr"><span class="dk">الموديل:</span><span class="dv" dir="ltr">${esc(dup.model || '—')}</span></div>
-      <div class="dr"><span class="dk">النوع:</span><span class="dv">${dup.runflat ? 'RUNFLAT' : 'عادي'}</span></div>
+      <div class="dr"><span class="dk">النوع:</span><span class="dv">${dup.runflat ? 'رن فلات' : 'عادي'}</span></div>
       <div class="dr"><span class="dk">المواصفات:</span><span class="dv" dir="ltr">${esc(dup.specs || '—')}</span></div>
       <div class="dr"><span class="dk">بلد المنشأ:</span><span class="dv">${esc(countries)}</span></div>
       <div class="dr"><span class="dk">تاريخ التصنيع:</span><span class="dv">${esc(dates)}</span></div>
