@@ -574,7 +574,7 @@ const ICONS = {
   down: '<path d="M12 4v15M6 13l6 6 6-6"/>',
 };
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 export const BUILD_DATE = '2026-12-27';
 
 export function icon(name, size = 20) {
