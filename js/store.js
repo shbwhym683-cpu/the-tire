@@ -1,6 +1,6 @@
 // الحالة والعمليات: أصناف، دفعات، صور، حركات، بحث
 import * as db from './db.js';
-import { normText, normCompact, itemName, uid, sizeLabel, sizeVariants, compressImage, makeThumb, hasRunflatSpec } from './util.js';
+import { normText, normCompact, itemName, uid, sizeLabel, sizeVariants, compressImage, makeThumb, hasRunflatSpec, cleanSpecsList } from './util.js';
 
 export const state = {
   items: [],
@@ -334,9 +334,10 @@ export async function replaceImage(id, file) {
 // ---------- إحصاءات ----------
 // ---------- كشف التكرار ----------
 export function specsKey(specs) {
-  return normText(specs || '')
-    .split(' ')
-    .filter((t) => t && !/^(r|zr)$/.test(t))
+  // الرن فلات عنصر واحد مهما اختلف شكله، وبيتقارن لوحده في findDuplicate
+  return cleanSpecsList(specs || '')
+    .map((t) => normText(t))
+    .filter((t) => t && !/^(r|zr)$/.test(t) && !/^(runflat|rft|rf|zp|ssr|rof)$/.test(t))
     .sort()
     .join(' ');
 }
