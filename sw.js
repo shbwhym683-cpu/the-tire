@@ -1,11 +1,11 @@
 // Service Worker — تشغيل بدون إنترنت
-const CACHE = 'tire-inventory-v3';
+const CACHE = 'tire-inventory-v1.3.0';
 const ASSETS = [
   './',
   'index.html',
-  'app.css',
+  'app.css?v=1.3.0',
   'manifest.webmanifest',
-  'js/main.js',
+  'js/main.js?v=1.3.0',
   'js/store.js',
   'js/views.js',
   'js/db.js',
@@ -32,7 +32,7 @@ self.addEventListener('fetch', (e) => {
 
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req).then((res) => {
+      fetch(req, { cache: 'reload' }).then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put('index.html', copy));
         return res;
@@ -43,7 +43,7 @@ self.addEventListener('fetch', (e) => {
 
   // الشبكة الأول (عشان أي تحديث يوصل فورًا)، والكاش لو مفيش نت
   e.respondWith(
-    fetch(req).then((res) => {
+    fetch(req, { cache: 'reload' }).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(req, copy));
       return res;
