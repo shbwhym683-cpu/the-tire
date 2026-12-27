@@ -63,12 +63,10 @@ export function dataBlock(it, opts = {}) {
       return `<span class="dc"><i>${k}:</i> <b dir="${dir}">${esc(v)}</b></span>`;
     };
     const specList = cleanSpecsList(it.specs);
-    const hasRf = specList.some((t) => /^(RUNFLAT|RFT|RF|ZP|SSR|ROF)$/i.test(t.replace(/[\s\-_.]/g, '')));
-    const typeSpecs = [it.runflat && !hasRf ? 'RUNFLAT' : '', specList.join(' ')].filter(Boolean).join(' ') || (it.runflat ? 'RUNFLAT' : 'عادي');
     return `<div class="datablock compact">
       ${cell('المقاس', sizeLabel(it) || '—')}${cell('الماركة', it.brand || '—')}
-      ${cell('النوع', typeSpecs)}${cell('التصنيع', dates.join(' / ') || '—')}
-      ${cell('البلد', countries.join(' / ') || '—')}
+      ${cell('النوع', it.runflat ? 'RUNFLAT' : 'عادي')}${cell('المواصفات', specList.join(' ') || '—')}
+      ${cell('التصنيع', dates.join(' / ') || '—')}${cell('البلد', countries.join(' / ') || '—')}
     </div>`;
   }
   const rows = [
