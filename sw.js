@@ -1,5 +1,5 @@
 // Service Worker — تشغيل بدون إنترنت
-const CACHE = 'tire-inventory-v1';
+const CACHE = 'tire-inventory-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -41,11 +41,12 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  // الشبكة الأول (عشان أي تحديث يوصل فورًا)، والكاش لو مفيش نت
   e.respondWith(
-    caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+    fetch(req).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(req, copy));
       return res;
-    }).catch(() => hit))
+    }).catch(() => caches.match(req))
   );
 });
