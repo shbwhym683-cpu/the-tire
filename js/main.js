@@ -12,7 +12,7 @@ import {
 import {
   esc, fmtNum, fmtDateTime, itemName, batchLabel, sizeLabel, parseSizeInput, icon,
   toCSV, downloadText, downloadBlob, blobToDataURL, dataURLToBlob, todayISO, uid,
-  parsePasteLine, parsePasteBlock, normalizeMdate,
+  parsePasteLine, parsePasteBlock, normalizeMdate, cleanSpecsList,
 } from './util.js';
 
 const app = document.getElementById('app');
@@ -288,7 +288,7 @@ function openDuplicateModal(dup, form) {
       <div class="dr"><span class="dk">الماركة:</span><span class="dv" dir="ltr">${esc(dup.brand || '—')}</span></div>
       <div class="dr"><span class="dk">الموديل:</span><span class="dv" dir="ltr">${esc(dup.model || '—')}</span></div>
       <div class="dr"><span class="dk">النوع:</span><span class="dv">${dup.runflat ? 'رن فلات' : 'عادي'}</span></div>
-      <div class="dr"><span class="dk">المواصفات:</span><span class="dv" dir="ltr">${esc(dup.specs || '—')}</span></div>
+      <div class="dr"><span class="dk">المواصفات:</span><span class="dv" dir="ltr">${esc(cleanSpecsList(dup.specs).join(' · ') || '—')}</span></div>
       <div class="dr"><span class="dk">بلد المنشأ:</span><span class="dv">${esc(countries)}</span></div>
       <div class="dr"><span class="dk">تاريخ التصنيع:</span><span class="dv">${esc(dates)}</span></div>
     </div>
@@ -820,7 +820,7 @@ document.addEventListener('submit', async (e) => {
         brand: String(fd.get('brand') || '').trim(),
         model: String(fd.get('model') || '').trim(),
         runflat: fd.get('runflat') === '1',
-        specs: String(fd.get('specs') || '').trim(),
+        specs: cleanSpecsList(String(fd.get('specs') || '')).join(' '),
         code: String(fd.get('code') || '').trim(),
         notes: String(fd.get('notes') || '').trim(),
         minQty: fd.get('minQty') === '' || fd.get('minQty') == null ? null : Number(fd.get('minQty')),
