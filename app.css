@@ -161,6 +161,9 @@ textarea.input { min-height: 88px; resize: vertical; }
   padding: 10px; margin-bottom: 10px; cursor: pointer;
 }
 .item-card:active { background: var(--surface-2); }
+.item-card { flex-wrap: wrap; }
+.item-card .card-foot { flex: 1 0 100%; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; }
+.item-card .card-foot .btn { width: 100%; }
 .item-card .thumb {
   width: 76px; height: 76px; flex: 0 0 76px; border-radius: 12px; overflow: hidden;
   background: var(--surface-3); display: grid; place-items: center; color: var(--muted); font-size: 1.6rem;
