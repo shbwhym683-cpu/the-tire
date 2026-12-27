@@ -5,6 +5,7 @@ import {
 } from './store.js';
 import {
   esc, fmtNum, fmtDateTime, fmtDateShort, sizeLabel, itemName, batchLabel, toAsciiDigits, icon, mdateLabel,
+  APP_VERSION, BUILD_DATE,
 } from './util.js';
 
 export const ui = {
@@ -571,9 +572,10 @@ export function viewSettings() {
     <div class="kv"><span class="k">الصور</span><span class="v">${fmtNum(s.images)}</span></div>
     <div class="kv"><span class="k">الحركات</span><span class="v">${fmtNum(s.movements)}</span></div>
     <div class="kv"><span class="k">التخزين المستخدم</span><span class="v" id="storage-size">—</span></div>
-    <div class="kv"><span class="k">الإصدار</span><span class="v">1.0.0</span></div>
+    <div class="kv"><span class="k">الإصدار</span><span class="v">${APP_VERSION} · ${BUILD_DATE}</span></div>
     <div class="btn-row" style="margin-top:12px">
       <button class="btn primary" data-act="install">${icon('install', 18)} تثبيت التطبيق</button>
+      <button class="btn" data-act="force-update">تحديث التطبيق (${APP_VERSION})</button>
     </div>
     <div class="hint">البيانات والصور محفوظة على الجهاز نفسه (IndexedDB) وشغالة بدون إنترنت. اعمل نسخة احتياطية كل فترة.</div>
   </div>

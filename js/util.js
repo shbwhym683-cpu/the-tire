@@ -295,8 +295,14 @@ const COUNTRIES = [
   ['الإمارات', 'UAE'], ['الامارات', 'UAE'],
 ];
 
+export function isRunflatText(v) {
+  const t = String(v || '');
+  if (/\b(RUN\s?-?\s?FLAT|RUNFLAT|RFT|ZP|SSR|ROF|R-F)\b/i.test(t)) return true;
+  return /رن\s?-?\s?فلات|ران\s?-?\s?فلات|رنفلات/.test(t);
+}
+
 const SPEC_CODES = new Set([
-  'SI', 'XL', 'RF', 'RFT', 'FR', 'MFS', 'MO', 'MO1', 'AO', 'RO1', 'RO2', 'N0', 'N1', 'N2',
+  'SI', 'XL', 'RF', 'R-F', 'RFT', 'FR', 'MFS', 'MO', 'MO1', 'AO', 'RO1', 'RO2', 'N0', 'N1', 'N2',
   'KS', 'EL', 'TL', 'TT', 'BSW', 'OWL', 'SCT', 'LT', 'CP', 'EV', 'VOL', 'SUV', 'M+S', 'MS',
   '3PMSF', 'MUD', 'AT', 'HT', 'HP', 'UHP', 'ZP', 'SSR', 'ROF', 'AO1', 'SEAL', 'CS', 'DT',
 ]);
@@ -345,9 +351,9 @@ export function parsePasteLine(raw) {
   }
 
   // Runflat
-  if (/\b(RUN\s?FLAT|RUNFLAT|RFT|ZP|SSR|ROF)\b|\bRF\b/.test(s) || /رنفلات|ران\s?فلات/.test(s)) {
+  if (isRunflatText(s)) {
     out.runflat = true;
-    s = s.replace(/\b(RUN\s?FLAT|RUNFLAT|RFT|ZP|SSR|ROF)\b|\bRF\b/g, ' ').replace(/رنفلات|ران\s?فلات/g, ' ');
+    s = s.replace(/\b(RUN\s?-?\s?FLAT|RUNFLAT|RFT|ZP|SSR|ROF|R-F)\b/g, ' ').replace(/رن\s?-?\s?فلات|ران\s?-?\s?فلات|رنفلات/g, ' ');
   }
 
   // تاريخ التصنيع
@@ -473,7 +479,7 @@ export function parsePasteBlock(text) {
       if (field === 'name') { res.nameLine = value; continue; }
       if (field === 'type') {
         if (isReviewValue(value)) { res.review.push('runflat'); continue; }
-        res.runflat = /RUN|رنفلات|ران\s?فلات/i.test(value);
+        res.runflat = isRunflatText(value);
         continue;
       }
       if (isReviewValue(value)) { res.review.push(field); continue; }
@@ -493,8 +499,10 @@ export function parsePasteBlock(text) {
   }
 
   const src = res.nameLine || (res.mode === 'line' ? raw : '');
+  let lineParsed = null;
   if (src) {
     const p = parsePasteLine(src);
+    lineParsed = p;
     if (!res.width && !res.height && !res.rim && p.width) {
       res.width = p.width; res.height = p.height; res.rim = p.rim;
     }
@@ -508,6 +516,8 @@ export function parsePasteBlock(text) {
     if (!res.leftover.length) res.leftover = p.leftover;
   }
 
+  if (res.runflat === null && isRunflatText(res.specs || '')) res.runflat = true;
+  if (res.runflat === null && lineParsed && typeof lineParsed.runflat === 'boolean') res.runflat = lineParsed.runflat;
   if (res.symbol) {
     const parts = String(res.specs || '').split(/[\s·,]+/).filter(Boolean);
     if (!parts.includes(res.symbol)) res.specs = [res.symbol, res.specs].filter(Boolean).join(' ');
@@ -542,6 +552,9 @@ const ICONS = {
   up: '<path d="M12 20V5M6 11l6-6 6 6"/>',
   down: '<path d="M12 4v15M6 13l6 6 6-6"/>',
 };
+
+export const APP_VERSION = '1.1.0';
+export const BUILD_DATE = '2026-12-27';
 
 export function icon(name, size = 20) {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-0.18em">${ICONS[name] || ''}</svg>`;

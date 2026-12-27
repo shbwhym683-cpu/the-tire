@@ -2,7 +2,7 @@
 import {
   state, loadAll, createItem, updateItem, addBatch, updateBatch, moveQty, setBatchQty,
   addImages, deleteImage, setArchived, deleteItemForever, itemById, itemTotal,
-  batchesOf, imagesOf, batchImages, imageById, searchItems, stats, logMovement,
+  batchesOf, imagesOf, batchImages, imageById, searchItems, stats, logMovement, findDuplicate,
 } from './store.js';
 import {
   ui, viewHome, viewInventory, viewItem, viewItemForm, viewMovements, viewReports,
@@ -69,6 +69,23 @@ function captureDraft(form) {
   if (sizeEl) d.size = sizeEl.value;
   if (form.dataset.id) d.id = form.dataset.id;
   ui.formDraft = d;
+}
+
+function persistDraft(form) {
+  if (!form) return;
+  captureDraft(form);
+  try { sessionStorage.setItem('tireFormDraft', JSON.stringify(ui.formDraft || {})); } catch (e) { /* ignore */ }
+}
+
+function restoreDraft(id) {
+  if (ui.formDraft || id) return;
+  try {
+    const raw = sessionStorage.getItem('tireFormDraft');
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (d && Object.keys(d).length) ui.formDraft = d;
+    }
+  } catch (e) { /* ignore */ }
 }
 
 function pickFiles({ multiple = true } = {}) {
@@ -152,6 +169,7 @@ export function render({ keepScroll = false } = {}) {
   renderTopbar(route);
   renderNav(route);
   let html = '';
+  if (route.name === 'new') restoreDraft(null);
   switch (route.name) {
     case 'home': html = viewHome(); break;
     case 'inventory': html = viewInventory(); break;
@@ -251,6 +269,40 @@ function openBatchModal(itemId, batchId) {
         <button type="submit" class="btn primary">${b ? 'حفظ' : 'إضافة الدفعة'}</button>
       </div>
     </form>`);
+}
+
+function openDuplicateModal(dup, form) {
+  const fd = new FormData(form);
+  const country = String(fd.get('b_country') || '').trim();
+  const mdate = normalizeMdate(fd.get('b_mdate'));
+  const qty = parseInt(fd.get('b_qty') || '0', 10) || 0;
+  const total = itemTotal(dup.id);
+  const bs = batchesOf(dup.id);
+  const countries = [...new Set(bs.map((b) => b.country).filter(Boolean))].join(' / ') || '—';
+  const dates = [...new Set(bs.map((b) => b.mdate).filter(Boolean))].join(' / ') || '—';
+  openModal(`
+    <h3>الصنف موجود بالفعل</h3>
+    <div class="sub">نفس المقاس والماركة والموديل والمواصفات موجودين في المخزن — مش هنعمل صنف مكرر.</div>
+    <div class="datablock">
+      <div class="dr"><span class="dk">المقاس:</span><span class="dv" dir="ltr">${esc(sizeLabel(dup))}</span></div>
+      <div class="dr"><span class="dk">الماركة:</span><span class="dv" dir="ltr">${esc(dup.brand || '—')}</span></div>
+      <div class="dr"><span class="dk">الموديل:</span><span class="dv" dir="ltr">${esc(dup.model || '—')}</span></div>
+      <div class="dr"><span class="dk">النوع:</span><span class="dv">${dup.runflat ? 'RUNFLAT' : 'عادي'}</span></div>
+      <div class="dr"><span class="dk">المواصفات:</span><span class="dv" dir="ltr">${esc(dup.specs || '—')}</span></div>
+      <div class="dr"><span class="dk">بلد المنشأ:</span><span class="dv">${esc(countries)}</span></div>
+      <div class="dr"><span class="dk">تاريخ التصنيع:</span><span class="dv">${esc(dates)}</span></div>
+    </div>
+    <div class="kv" style="margin-top:10px"><span class="k">الكمية الحالية</span><span class="v" style="color:var(--accent);font-size:1.1rem">${fmtNum(total)} فردة</span></div>
+    <div class="kv"><span class="k">عدد الدفعات</span><span class="v">${fmtNum(bs.length)}</span></div>
+    <div class="btn-row" style="margin-top:14px">
+      <button class="btn primary" data-act="dup-add" data-id="${dup.id}">${qty ? `إضافة ${fmtNum(qty)} على الكمية الموجودة` : 'إضافة كمية على الصنف ده'}</button>
+    </div>
+    <div class="btn-row" style="margin-top:8px">
+      <button class="btn" data-act="dup-open" data-id="${dup.id}">افتح الصنف</button>
+      <button class="btn ghost" data-act="close-modal">رجوع للتعديل</button>
+    </div>
+    ${country || mdate || qty ? `<div class="hint">هيتم إنشاء دفعة جديدة (${esc(country || 'بدون بلد')} • ${esc(mdate || 'بدون تاريخ')}) بكمية ${fmtNum(qty)}.</div>` : ''}
+  `);
 }
 
 // ---------- عارض الصور ----------
@@ -565,6 +617,7 @@ document.addEventListener('click', async (e) => {
         ${flagged.length ? '<label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:.86rem"><input type="checkbox" id="approve-review" style="margin-top:4px"> أوافق على حفظ الصنف والحقول المعلّمة «يحتاج مراجعة» زي ما هي</label>' : ''}
       </div>`;
     }
+    persistDraft(form);
     toast(flagged.length ? `تم الفك — ${flagged.length} حقل محتاج مراجعة` : 'تم الفك — راجع الخانات', flagged.length ? '' : 'ok');
     return;
   }
@@ -616,6 +669,54 @@ document.addEventListener('click', async (e) => {
     toast(`تم تصدير ${fmtNum(rows ? state.movements.length : state.movements.length)} حركة`, 'ok');
     return;
   }
+  if (act === 'dup-add') {
+    const form = document.querySelector('form[data-form="item"]');
+    const fd = form ? new FormData(form) : new FormData();
+    const qty = parseInt(fd.get('b_qty') || '0', 10) || 0;
+    const country = String(fd.get('b_country') || '').trim();
+    const mdate = normalizeMdate(fd.get('b_mdate'));
+    const pending = ui.pendingImages.slice();
+    if (!qty) {
+      closeModal();
+      openQtyModal(id, null, 'in');
+      return;
+    }
+    try {
+      let batch;
+      if (country || mdate) batch = await addBatch(id, { country, mdate, qty: 0 });
+      else {
+        const bs = batchesOf(id);
+        batch = bs[0] || await addBatch(id, { qty: 0 });
+      }
+      if (pending.length) await addImages({ itemId: id, batchId: batch.id, files: pending.map((p) => p.file) });
+      const res = await moveQty({ itemId: id, batchId: batch.id, type: 'in', qty, note: 'إضافة على صنف موجود' });
+      pending.forEach((p) => URL.revokeObjectURL(p.url));
+      ui.pendingImages = [];
+      ui.formDraft = null;
+      try { sessionStorage.removeItem('tireFormDraft'); } catch (e) { /* ignore */ }
+      closeModal();
+      location.hash = `#/item/${id}`;
+      render();
+      toast(`تمت إضافة ${fmtNum(qty)} — الإجمالي بقى ${fmtNum(res.itemAfter)}`, 'ok');
+    } catch (err) {
+      toast(err.message || 'حصل خطأ', 'err');
+    }
+    return;
+  }
+  if (act === 'dup-open') { closeModal(); location.hash = `#/item/${id}`; return; }
+
+  if (act === 'force-update') {
+    toast('بجيب آخر نسخة…');
+    try {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    } catch (e) { /* ignore */ }
+    location.replace(`${location.pathname}?u=${Date.now()}${location.hash}`);
+    return;
+  }
+
   if (act === 'export-report') { exportReport(el.dataset.report); return; }
   if (act === 'print') { window.print(); return; }
   if (act === 'backup') { await doBackup(); return; }
@@ -624,7 +725,14 @@ document.addEventListener('click', async (e) => {
 });
 
 // إدخال
+const draftDebounce = (() => {
+  let t = null;
+  return (form) => { clearTimeout(t); t = setTimeout(() => persistDraft(form), 350); };
+})();
+
 document.addEventListener('input', (e) => {
+  const f = e.target && e.target.closest && e.target.closest('form[data-form="item"]');
+  if (f) draftDebounce(f);
   if (e.target && e.target.classList && e.target.classList.contains('review')) {
     e.target.classList.remove('review');
   }
@@ -665,6 +773,8 @@ document.addEventListener('input', (e) => {
 
 // تغيير
 document.addEventListener('change', async (e) => {
+  const f0 = e.target && e.target.closest && e.target.closest('form[data-form="item"]');
+  if (f0) persistDraft(f0);
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const act = el.dataset.act;
@@ -728,6 +838,19 @@ document.addEventListener('submit', async (e) => {
         return;
       }
       const editingId = form.dataset.id;
+      if (!editingId) {
+        const dup = findDuplicate(data);
+        if (dup) {
+          ui.pendingImages.forEach((p) => URL.revokeObjectURL(p.url));
+          ui.pendingImages = [];
+          ui.formDraft = null;
+          try { sessionStorage.removeItem('tireFormDraft'); } catch (e) { /* ignore */ }
+          location.hash = `#/item/${dup.id}`;
+          render();
+          toast('الصنف موجود بالفعل — فتحنالك الصنف الموجود، ضيف الكمية من هناك', 'ok');
+          return;
+        }
+      }
       let itemId;
       if (editingId) {
         await updateItem(editingId, data);
@@ -752,6 +875,7 @@ document.addEventListener('submit', async (e) => {
         }
       }
       ui.formDraft = null;
+      try { sessionStorage.removeItem('tireFormDraft'); } catch (e) { /* ignore */ }
       location.hash = `#/item/${itemId}`;
       toast(editingId ? 'تم حفظ التعديلات' : 'تم إضافة الصنف', 'ok');
       return;
@@ -845,6 +969,7 @@ window.addEventListener('hashchange', () => {
   ui.pendingImages.forEach((p) => URL.revokeObjectURL(p.url));
   ui.pendingImages = [];
   ui.formDraft = null;
+  try { sessionStorage.removeItem('tireFormDraft'); } catch (e) { /* ignore */ }
   render();
 });
 

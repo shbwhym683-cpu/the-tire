@@ -320,6 +320,38 @@ export async function replaceImage(id, file) {
 }
 
 // ---------- إحصاءات ----------
+// ---------- كشف التكرار ----------
+export function specsKey(specs) {
+  return normText(specs || '')
+    .split(' ')
+    .filter((t) => t && !/^(r|zr)$/.test(t))
+    .sort()
+    .join(' ');
+}
+
+export function findDuplicate(data) {
+  const w = String(data.width || '').trim();
+  const h = String(data.height || '').trim();
+  const r = String(data.rim || '').trim();
+  const brand = normText(data.brand || '');
+  const model = normText(data.model || '');
+  const specs = specsKey(data.specs);
+  const rf = !!data.runflat;
+  if (!w && !brand) return null;
+  for (const it of state.items) {
+    if (it.archived) continue;
+    if (String(it.width || '').trim() !== w) continue;
+    if (String(it.height || '').trim() !== h) continue;
+    if (String(it.rim || '').trim() !== r) continue;
+    if (normText(it.brand || '') !== brand) continue;
+    if (normText(it.model || '') !== model) continue;
+    if (specsKey(it.specs) !== specs) continue;
+    if (!!it.runflat !== rf) continue;
+    return it;
+  }
+  return null;
+}
+
 export function stats() {
   const active = state.items.filter((i) => !i.archived);
   let total = 0, available = 0, out = 0, low = 0;
