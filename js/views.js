@@ -149,11 +149,13 @@ function alertList() {
 
 export function movRow(m) {
   const isIn = m.type === 'in';
+  const live = m.batchId ? state.batches.find((b) => b.id === m.batchId) : null;
+  const label = live ? batchLabel(live) : (m.batchLabel || '');
   return `<div class="mov">
     <div class="ic ${isIn ? 'in' : 'out'}">${icon(isIn ? 'down' : 'up', 16)}</div>
     <div class="t">
       <div class="nm">${esc(m.itemName || '')}</div>
-      <div class="sub">${esc(m.batchLabel || '')} • ${esc(fmtDateTime(m.at))} • ${esc(m.user || '')}${m.note ? ' • ' + esc(m.note) : ''}</div>
+      <div class="sub">${esc(label)} • ${esc(fmtDateTime(m.at))} • ${esc(m.user || '')}${m.note ? ' • ' + esc(m.note) : ''}</div>
       <div class="sub">قبل: ${fmtNum(m.before)} ← بعد: ${fmtNum(m.after)}</div>
     </div>
     <div class="q ${isIn ? 'in' : 'out'}">${isIn ? '+' : '−'}${fmtNum(m.qty)}</div>
