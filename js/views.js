@@ -5,7 +5,7 @@ import {
 } from './store.js';
 import {
   esc, fmtNum, fmtDateTime, fmtDateShort, sizeLabel, itemName, batchLabel, toAsciiDigits, icon, mdateLabel,
-  APP_VERSION, BUILD_DATE, cleanSpecsList,
+  APP_VERSION, BUILD_DATE, cleanSpecsList, mdateShort,
 } from './util.js';
 
 export const ui = {
@@ -56,7 +56,7 @@ function coverImage(itemId) {
 export function dataBlock(it, opts = {}) {
   const bs = batchesOf(it.id);
   const countries = [...new Set(bs.map((b) => b.country).filter(Boolean))];
-  const dates = [...new Set(bs.map((b) => b.mdate).filter(Boolean))].map(mdateLabel);
+  const dates = [...new Set(bs.map((b) => b.mdate).filter(Boolean))].map(mdateShort);
   if (opts.compact) {
     const cell = (k, v) => {
       const dir = /[\u0600-\u06FF]/.test(String(v)) ? 'rtl' : 'ltr';
@@ -66,7 +66,7 @@ export function dataBlock(it, opts = {}) {
     return `<div class="datablock compact">
       ${cell('المقاس', sizeLabel(it) || '—')}${cell('الماركة', it.brand || '—')}
       ${cell('النوع', it.runflat ? 'رن فلات' : 'عادي')}${cell('المواصفات', specList.join(' ') || '—')}
-      ${cell('التصنيع', dates.join(' / ') || '—')}${cell('البلد', countries.join(' / ') || '—')}
+      ${cell('التصنيع', dates.join(' - ') || '—')}${cell('البلد', countries.join(' - ') || '—')}
     </div>`;
   }
   const rows = [
@@ -75,8 +75,8 @@ export function dataBlock(it, opts = {}) {
     ['الموديل', it.model || '—'],
     ['النوع', it.runflat ? 'رن فلات' : 'عادي'],
     ['المواصفات', cleanSpecsList(it.specs).join(' · ') || '—'],
-    ['تاريخ التصنيع', dates.length ? dates.join(' / ') : '—'],
-    ['بلد المنشأ', countries.length ? countries.join(' / ') : '—'],
+    ['تاريخ التصنيع', dates.length ? dates.join(' - ') : '—'],
+    ['بلد المنشأ', countries.length ? countries.join(' - ') : '—'],
   ];
   return `<div class="datablock">${rows.map(([k, v]) =>
     `<div class="dr"><span class="dk">${k}:</span><span class="dv">${esc(v)}</span></div>`).join('')}</div>`;
@@ -234,6 +234,7 @@ export function itemCard(row) {
         <button class="btn sm" data-act="qty-in" data-id="${it.id}" title="إضافة">+</button>
       </div>
     </div>
+    ${bs.length > 1 ? `<div class="card-foot"><button class="btn sm" data-act="open-batches" data-id="${it.id}">${icon('archive', 15)} تفاصيل إضافية (${fmtNum(bs.length)} دفعات)</button></div>` : ''}
   </div>`;
 }
 
@@ -291,9 +292,13 @@ export function viewItem(id) {
     <div class="kv"><span class="k">ملاحظات</span><span class="v">${esc(it.notes || '—')}</span></div>
   </div>
 
-  <div class="section-title"><h2>الدفعات (${fmtNum(bs.length)})</h2>
+  <div class="section-title" id="batches"><h2>الدفعات (${fmtNum(bs.length)})</h2>
     <button class="btn sm primary" data-act="add-batch" data-id="${id}">${icon('plus', 16)} دفعة</button>
   </div>
+  ${bs.length > 1 ? `<div class="card" style="padding:10px 12px">
+    <div class="kv"><span class="k">البلد</span><span class="v">${esc([...new Set(bs.map((b) => b.country).filter(Boolean))].join(' - ') || '—')}</span></div>
+    <div class="kv"><span class="k">التصنيع</span><span class="v">${esc([...new Set(bs.map((b) => b.mdate).filter(Boolean))].map(mdateShort).join(' - ') || '—')}</span></div>
+  </div>` : ''}
   ${bs.length ? bs.map((b) => batchCard(b, it)).join('') : `<div class="card"><div class="empty" style="padding:16px"><p>مفيش دفعات. أضف أول دفعة بالبلد وتاريخ التصنيع والكمية.</p></div></div>`}
 
   <div class="section-title"><h2>آخر حركات الصنف</h2></div>
@@ -329,7 +334,7 @@ function batchCard(b, it) {
     </div>` : ''}
     <div class="acts">
       <button class="btn sm ok" data-act="qty-in" data-id="${it.id}" data-batch="${b.id}">${icon('plus', 16)} إضافة</button>
-      <button class="btn sm danger" data-act="qty-out" data-id="${it.id}" data-batch="${b.id}">سحب</button>
+      <button class="btn sm danger" data-act="qty-out" data-id="${it.id}">سحب</button>
       <button class="btn sm" data-act="batch-images" data-id="${b.id}" data-item="${it.id}">${icon('camera', 16)} صور</button>
       <button class="btn sm" data-act="edit-batch" data-id="${b.id}">${icon('edit', 15)}</button>
     </div>
