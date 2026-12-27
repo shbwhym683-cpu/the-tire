@@ -74,7 +74,7 @@ export function dataBlock(it, opts = {}) {
     ['الماركة', it.brand || '—'],
     ['الموديل', it.model || '—'],
     ['النوع', it.runflat ? 'رن فلات' : 'عادي'],
-    ['المواصفات', it.specs || '—'],
+    ['المواصفات', cleanSpecsList(it.specs).join(' · ') || '—'],
     ['تاريخ التصنيع', dates.length ? dates.join(' / ') : '—'],
     ['بلد المنشأ', countries.length ? countries.join(' / ') : '—'],
   ];
