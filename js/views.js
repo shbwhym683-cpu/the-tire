@@ -323,11 +323,7 @@ function batchCard(b, it) {
       <div class="nm">${esc(batchLabel(b))}</div>
       <span class="qty-pill ${qty <= 0 ? 'out' : qty <= 2 ? 'low' : ''}">${fmtNum(qty)}</span>
     </div>
-    <div class="row">
-      ${b.country ? `<span>البلد: <b>${esc(b.country)}</b></span>` : ''}
-      ${b.mdate ? `<span>تاريخ التصنيع: <b>${esc(mdateLabel(b.mdate))}</b></span>` : ''}
-      ${b.notes ? `<span>ملاحظات: <b>${esc(b.notes)}</b></span>` : ''}
-    </div>
+    ${b.notes ? `<div class="row"><span>ملاحظات: <b>${esc(b.notes)}</b></span></div>` : ''}
     ${imgs.length ? `<div class="gallery" style="grid-template-columns:repeat(auto-fill,minmax(64px,1fr));margin-bottom:8px">
       ${imgs.map((im) => `<div class="ph"><img src="${thumbURL(im.id)}" data-act="view-image" data-id="${im.id}" alt="">
         <button class="del" data-act="del-image" data-id="${im.id}">${icon('close', 13)}</button></div>`).join('')}
