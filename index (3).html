@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ذا تاير — إدارة مخزن الكاوتش</title>
+<meta name="description" content="ذا تاير — نظام إدارة مخزن الكاوتش: أصناف ودفعات وصور وكميات وبحث فوري، يعمل بدون إنترنت.">
+<meta name="theme-color" content="#0a0b0d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ذا تاير">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css?v=1.4.1">
+</head>
+<body>
+
+<div id="installbar" class="installbar hidden">
+  <div class="txt"><b>ثبّت «ذا تاير» على شاشتك</b>يفتح زي أي تطبيق ويشتغل من غير نت</div>
+  <button class="btn sm primary" data-act="install-go">تثبيت</button>
+  <button class="iconbtn" data-act="install-close" aria-label="إغلاق" style="width:34px;height:34px">×</button>
+</div>
+
+<header class="topbar" id="topbar"></header>
+
+<main id="app">
+  <div class="empty"><p>بيحمّل…</p></div>
+</main>
+
+<nav class="bottomnav" id="bottomnav"></nav>
+
+<div id="modal-root"></div>
+<div id="toast-root"></div>
+
+<script type="module" src="js/main.js?v=1.4.1"></script>
+</body>
+</html>
