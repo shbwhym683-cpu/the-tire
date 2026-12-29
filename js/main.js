@@ -7,7 +7,7 @@ import {
 } from './store.js';
 import {
   ui, viewHome, viewInventory, viewItem, viewItemForm, viewMovements, viewReports,
-  viewSettings, viewArchive, renderItemList, renderMovements, movRow, titleFor,
+  viewSettings, viewArchive, renderItemList, renderHomeSearch, renderMovements, movRow, titleFor,
   imgURL, thumbURL, forgetImage, itemCard,
 } from './views.js';
 import {
@@ -33,16 +33,61 @@ export function toast(msg, kind = '') {
 }
 
 // ---------- نوافذ ----------
+// كل نافذة مفتوحة بنسجل معاها خطوة في هيستوري المتصفح، عشان زرار/إيماءة الرجوع
+// في الأندرويد تقفل النافذة زي زرار ✕ بالظبط، بدل ما تعمل حاجة أو تخرج من التطبيق.
+let modalGuard = false;
+let ignorePops = 0;
+
+function hideModalDom() {
+  modalRoot.innerHTML = '';
+  document.body.style.overflow = '';
+  const ae = document.activeElement;
+  if (ae && ae !== document.body && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
+    try { ae.blur(); } catch (e) { /* ignore */ }
+  }
+}
+
+function pushModalGuard() {
+  try { history.pushState({ __modal: 1 }, '', location.href); modalGuard = true; }
+  catch (e) { modalGuard = false; }
+}
+
+function popModalGuard() {
+  if (!modalGuard) return;
+  modalGuard = false;
+  ignorePops += 1;
+  try { history.back(); } catch (e) { ignorePops = Math.max(0, ignorePops - 1); }
+}
+
 function openModal(html) {
+  const wasOpen = !!modalRoot.innerHTML;
   modalRoot.innerHTML = `<div class="modal-backdrop" data-act="backdrop"><div class="modal">${html}</div></div>`;
   document.body.style.overflow = 'hidden';
+  if (!wasOpen) pushModalGuard();
 }
 
 export function closeModal() {
-  modalRoot.innerHTML = '';
-  document.body.style.overflow = '';
+  const wasOpen = !!modalRoot.innerHTML;
+  hideModalDom();
   if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(false); }
+  if (wasOpen) popModalGuard();
 }
+
+// رجوع المتصفح/الأندرويد: يقفل النافذة المفتوحة بدل ما يخرج من التطبيق
+window.addEventListener('popstate', () => {
+  if (ignorePops > 0) { ignorePops -= 1; return; }
+  if (modalRoot.innerHTML) {
+    modalGuard = false; // الخطوة اللي زودناها اتاكلت بالرجوع ده
+    hideModalDom();
+    if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(false); }
+    return;
+  }
+  // مفيش نافذة مفتوحة: لو الكيبورد مفتوح على خانة، اقفله الأول
+  const ae = document.activeElement;
+  if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
+    try { ae.blur(); } catch (e) { /* ignore */ }
+  }
+});
 
 function askConfirm({ title, text = '', okLabel = 'تأكيد', danger = false }) {
   return new Promise((resolve) => {
@@ -494,7 +539,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'close-modal') { closeModal(); return; }
-  if (act === 'confirm-yes') { const r = confirmResolve; confirmResolve = null; modalRoot.innerHTML = ''; document.body.style.overflow = ''; if (r) r(true); return; }
+  if (act === 'confirm-yes') { const r = confirmResolve; confirmResolve = null; hideModalDom(); popModalGuard(); if (r) r(true); return; }
   if (act === 'confirm-no') { closeModal(); return; }
 
   if (act === 'go') { location.hash = el.dataset.href; return; }
@@ -504,6 +549,13 @@ document.addEventListener('click', async (e) => {
   if (act === 'filter') { ui.status = el.dataset.status; render(); return; }
   if (act === 'mov-type') { ui.movType = el.dataset.v; render(); return; }
   if (act === 'clear-search') { ui.query = ''; render(); return; }
+  if (act === 'clear-home-search') {
+    ui.query = '';
+    const inp = document.getElementById('home-search');
+    if (inp) { inp.value = ''; inp.focus(); }
+    renderHomeSearch();
+    return;
+  }
 
   if (act === 'open-batches') {
     ui.jumpBatches = id;
@@ -769,8 +821,10 @@ document.addEventListener('input', (e) => {
     return;
   }
   if (act === 'home-search') {
+    // البحث في الرئيسية بيعرض النتايج في نفس الشاشة — مفيش تنقّل،
+    // فالخانة والكيبورد بيفضلوا شغالين لحد ما يخلص الرقم اللي بيكتبه.
     ui.query = el.value;
-    if (el.value.trim()) location.hash = '#/inventory';
+    renderHomeSearch();
     return;
   }
   if (act === 'mov-search') { ui.movQuery = el.value; renderMovements(); return; }

@@ -574,8 +574,8 @@ const ICONS = {
   down: '<path d="M12 4v15M6 13l6 6 6-6"/>',
 };
 
-export const APP_VERSION = '1.3.0';
-export const BUILD_DATE = '2026-12-27';
+export const APP_VERSION = '1.4.0';
+export const BUILD_DATE = '2026-12-29';
 
 export function icon(name, size = 20) {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-0.18em">${ICONS[name] || ''}</svg>`;
