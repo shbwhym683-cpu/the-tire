@@ -1,6 +1,6 @@
 // الحالة والعمليات: أصناف، دفعات، صور، حركات، بحث
-import * as db from './db.js';
-import { normText, normCompact, itemName, uid, sizeLabel, sizeVariants, compressImage, makeThumb, hasRunflatSpec, cleanSpecsList } from './util.js';
+import * as db from './db.js?v=1.4.1';
+import { normText, normCompact, itemName, uid, sizeLabel, sizeVariants, compressImage, makeThumb, hasRunflatSpec, cleanSpecsList } from './util.js?v=1.4.1';
 
 export const state = {
   items: [],
