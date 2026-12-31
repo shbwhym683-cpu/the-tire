@@ -238,11 +238,11 @@ export async function notifyImage(img, it, batch) {
   if (!room) return false;
   try {
     if (!img || !img.blob) return false;
-    if (img.blob.size > PHOTO_MAX_BYTES) return false;
+    if (img.blob.size > PHOTO_MAX_BYTES) { await bumpLocalOnly(); return false; }
     const key = itemKey(it);
     const used = await photoUsage();
-    if (used + img.blob.size > PHOTO_BUDGET_BYTES) return false;
-    if (await photosForItem(key) >= PHOTO_MAX_PER_ITEM) return false;
+    if (used + img.blob.size > PHOTO_BUDGET_BYTES) { await bumpLocalOnly(); return false; }
+    if (await photosForItem(key) >= PHOTO_MAX_PER_ITEM) { await bumpLocalOnly(); return false; }
     const data = await blobToDataURL(img.blob);
     const path = `rooms/${await roomId(room)}/img/${img.id}`;
     await put(path, { data, type: img.type || 'image/jpeg', bytes: img.blob.size });
@@ -260,8 +260,18 @@ export async function notifyImage(img, it, batch) {
     });
     return true;
   } catch (e) {
+    await bumpLocalOnly();
     return false;
   }
+}
+
+async function bumpLocalOnly() {
+  const n = Number(await db.getSetting('syncLocalOnlyPhotos', 0)) || 0;
+  await db.setSetting('syncLocalOnlyPhotos', n + 1);
+}
+
+export async function localOnlyPhotos() {
+  return Number(await db.getSetting('syncLocalOnlyPhotos', 0)) || 0;
 }
 
 export async function fetchPhoto(id) {
