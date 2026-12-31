@@ -3,7 +3,7 @@ import {
   state, loadAll, createItem, updateItem, addBatch, updateBatch, moveQty, setBatchQty,
   addImages, deleteImage, setArchived, deleteItemForever, itemById, itemTotal,
   batchesOf, imagesOf, batchImages, imageById, searchItems, stats, logMovement, findDuplicate,
-  withdrawFifo, addBatch as storeAddBatch, buildIndex,
+  withdrawFifo, addBatch as storeAddBatch, buildIndex, syncedDelta,
 } from './store.js';
 import * as dbjs from './db.js';
 import * as sync from './sync.js';
@@ -251,36 +251,45 @@ async function applyRemoteEntry(entry) {
         const cur = local[k];
         if ((cur === '' || cur == null) && v !== '' && v != null) patch[k] = v;
       }
+      // المواصفات: اتحاد الاتنين من غير تكرار
+      const merged = cleanSpecsList([local.specs, d.specs].filter(Boolean).join(' · '));
+      const mergedTxt = merged.join(' ');
+      if (mergedTxt && mergedTxt !== String(local.specs || '')) patch.specs = mergedTxt;
+      if (d.runflat && !local.runflat) patch.runflat = true;
       if (Object.keys(patch).length) await updateItem(local.id, patch);
       return;
     }
     if (entry.kind === 'batch') {
       const item = findItemBySyncKey(entry.itemKey);
       if (!item) return;
-      const id = batchIdFromKey(entry.key);
-      const existing = state.batches.find((b) => b.id === id);
-      if (existing) return;
-      await storeAddBatch(item.id, {
-        id,
-        country: (entry.data && entry.data.country) || '',
-        mdate: (entry.data && entry.data.mdate) || '',
-        qty: Number(entry.opening) || 0,
-        createdAt: (entry.data && entry.data.createdAt) || new Date().toISOString(),
-      });
+      const country = (entry.data && entry.data.country) || '';
+      const mdate = (entry.data && entry.data.mdate) || '';
+      let batch = state.batches.find((b) => b.itemId === item.id
+        && String(b.country || '') === country && String(b.mdate || '') === mdate);
+      if (!batch) {
+        batch = await storeAddBatch(item.id, {
+          country, mdate,
+          qty: Number(entry.opening) || 0,
+          createdAt: (entry.data && entry.data.createdAt) || new Date().toISOString(),
+        });
+      }
+      const key = sync.batchKey(entry.itemKey, { country, mdate });
+      const base = await sync.bumpBase(key, Number(entry.opening) || 0);
+      const qty = Math.max(0, base + syncedDelta(batch.id));
+      if (Number(batch.qty) !== qty) await updateBatch(batch.id, { qty });
       return;
     }
     if (entry.kind === 'move') {
       const item = findItemBySyncKey(entry.itemKey);
       if (!item) return;
-      const id = batchIdFromKey(entry.batchKey);
-      const batch = state.batches.find((b) => b.id === id);
+      const country = (entry.data && entry.data.country) || '';
+      const mdate = (entry.data && entry.data.mdate) || '';
+      const batch = state.batches.find((b) => b.itemId === item.id
+        && String(b.country || '') === country && String(b.mdate || '') === mdate)
+        || state.batches.find((b) => b.itemId === item.id);
       if (!batch) return;
       if (state.movements.some((m) => m.id === entry.id)) return;
       const before = Number(batch.qty) || 0;
-      const delta = entry.type === 'in' ? Number(entry.qty) || 0 : -(Number(entry.qty) || 0);
-      const after = Math.max(0, before + delta);
-      const itemBefore = itemTotal(item.id);
-      await updateBatch(batch.id, { qty: after });
       const row = {
         id: entry.id,
         at: entry.at || new Date(entry.ts || Date.now()).toISOString(),
@@ -288,10 +297,18 @@ async function applyRemoteEntry(entry) {
         itemId: item.id, itemName: itemName(item), batchId: batch.id,
         batchLabel: [batch.country, batch.mdate].filter(Boolean).join(' • ') || 'دفعة',
         type: entry.type, qty: Number(entry.qty) || 0,
-        before, after, itemBefore, itemAfter: itemTotal(item.id),
+        before, after: before, itemBefore: itemTotal(item.id), itemAfter: itemTotal(item.id),
+        synced: true,
       };
       await dbjs.put('movements', row);
       state.movements.push(row);
+      const key = sync.batchKey(entry.itemKey, batch);
+      const base = await sync.baseOf(key);
+      const after = Math.max(0, base + syncedDelta(batch.id));
+      row.after = after;
+      row.itemAfter = itemTotal(item.id) - before + after;
+      await dbjs.put('movements', row);
+      await updateBatch(batch.id, { qty: after });
       buildIndex();
     }
   });
@@ -305,6 +322,8 @@ async function migrateIntoRoom() {
   for (const it of items) {
     await sync.notifyItem(it);
     for (const b of batchesOf(it.id)) {
+      const key = sync.batchKey(sync.itemKey(it), b);
+      await sync.bumpBase(key, Number(b.qty) || 0);
       await sync.notifyBatch(it, b, Number(b.qty) || 0);
     }
   }
