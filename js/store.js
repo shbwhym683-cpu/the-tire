@@ -381,6 +381,11 @@ export async function addImages({ itemId, batchId = null, files, caption = '' })
     out.push(row);
   }
   buildIndex();
+  if (!sync.isApplying()) {
+    const it = itemById(itemId);
+    const b = batchId ? state.batches.find((x) => x.id === batchId) : null;
+    if (it) for (const row of out) sync.notifyImage(row, it, b);
+  }
   return out;
 }
 
