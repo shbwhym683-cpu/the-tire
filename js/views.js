@@ -283,7 +283,7 @@ export function viewItem(id) {
       </div>`).join('')}
       <div class="add" data-act="pick-item-images" data-id="${id}">${icon('plus', 20)}</div>
     </div>
-    <div class="hint">اضغط على الصورة للتكبير والتنزيل. صور الصنف العامة (شكل الفردة، المقاس، الاستيكر).${ui.sync && ui.sync.room ? ' الصور على الجهاز ده بس ومش بتتزامن.' : ''}</div>
+    <div class="hint">اضغط على الصورة للتكبير والتنزيل. صور الصنف العامة (شكل الفردة، المقاس، الاستيكر).${ui.sync && ui.sync.room ? ' الصور بتتزامن مع الأجهزة التانية (لحد ٦ صور للصنف).' : ''}</div>
   </div>
 
   <div class="section-title"><h2>بيانات الصنف</h2><a class="more" href="#/edit/${id}">تعديل</a></div>
@@ -575,7 +575,8 @@ function syncBlock() {
       <button class="btn" data-act="sync-copy">نسخ الكود</button>
       <button class="btn danger" data-act="sync-unlink">فك الربط</button>
     </div>
-    <div class="hint">الصور بتتخزن على الجهاز اللي ضافها بس — مش بتتزامن. البيانات والأرقام والدفعات بتتزامن.</div>`;
+    <div class="kv"><span class="k">الصور المتزامنة</span><span class="v">${esc(ui.sync.photoText || '—')}</span></div>
+    <div class="hint">الصور بتتزامن مع الأجهزة التانية (لحد ٦ صور للصنف، والصورة الكبيرة أوي بتفضل على جهازها). البيانات والأرقام والدفعات بتتزامن دايمًا.</div>`;
 }
 
 export function viewSettings() {
