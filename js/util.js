@@ -475,6 +475,111 @@ const RAW_KEYS = {
 const KEY_MAP = {};
 for (const [k, v] of Object.entries(RAW_KEYS)) KEY_MAP[normKey(k)] = v;
 
+// ---- الشكل التلات سطور اللي المستخدم بيبعته ----
+// سطر 1: الماركة والموديل · المقاس والمواصفات · الحمل/السرعة · النوع
+// سطر 2: ملصق أوروبي (وقود / تماسك / ضجيج) — بيروح للملاحظات
+// سطر 3: صناعة <البلد> · DOT <WWYY> (أسبوع X سنة YYYY)
+const TYPE_WORDS = /^(RUN\s*-?\s*FLAT|RUNFLAT|RFT|R-F|RF|SEAL\s*INSIDE|S-I|SELF\s*SEAL|عادي|رن\s*-?\s*فلات|ران\s*-?\s*فلات)$/i;
+const LABEL_WORDS = /(وقود|تماسك|ضجيج|الملصق|ملصق|فئة|db)/i;
+const SIZE_IN_TOKEN = /(\d{3})\s*\/\s*(\d{2,3})\s*(Z?R)\s*(\d{2})/i;
+const KNOWN_BRANDS = BRANDS.map((b) => b.replace(/\s+/g, ' '));
+
+function splitBrandModel(txt) {
+  const t = String(txt || '').trim();
+  if (!t) return { brand: '', model: '' };
+  const up = t.toUpperCase();
+  const hit = KNOWN_BRANDS
+    .slice()
+    .sort((a, b) => b.length - a.length)
+    .find((b) => up === b || up.startsWith(b + ' ') || up.startsWith(b + '('));
+  if (!hit) return { brand: '', model: t };
+  return { brand: t.slice(0, hit.length).trim(), model: t.slice(hit.length).trim() };
+}
+
+export function parsePasteTriple(raw) {
+  const lines = String(raw || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const out = {
+    width: '', height: '', rim: '', symbol: '', brand: '', model: '', runflat: null,
+    specs: '', country: '', mdate: '', leftover: [], sizeText: '', nameLine: '',
+    review: [], mode: 'triple', parsed: 0,
+  };
+  if (!lines.length) return out;
+
+  const first = lines[0];
+  const tokens = first.split(/\s*[·•|]\s*/).map((t) => t.trim()).filter(Boolean);
+  const sizeToken = tokens.find((t) => SIZE_IN_TOKEN.test(t));
+  if (!sizeToken) {
+    out.review.push('size');
+  } else {
+    const m = sizeToken.match(SIZE_IN_TOKEN);
+    out.width = m[1]; out.height = m[2]; out.rim = m[4];
+    out.symbol = m[3].toUpperCase();
+    out.sizeText = m[0].toUpperCase().replace(/\s+/g, '');
+    const restOfSize = sizeToken.replace(SIZE_IN_TOKEN, ' ').trim();
+    if (restOfSize) tokens.splice(tokens.indexOf(sizeToken), 1, restOfSize);
+    else tokens.splice(tokens.indexOf(sizeToken), 1);
+    out.parsed += 1;
+  }
+
+  // النوع: أي توكن فيه كلمة نوع معروفة
+  const typeIdx = tokens.findIndex((t) => TYPE_WORDS.test(t.split(/\s+/)[0] || '') || TYPE_WORDS.test(t));
+  if (typeIdx >= 0) {
+    const t = tokens[typeIdx];
+    out.runflat = /RUN|R-F|RF|RFT|رن|ران/i.test(t) ? true : false;
+    tokens.splice(typeIdx, 1);
+    out.parsed += 1;
+  }
+
+  // الماركة والموديل = أول توكن
+  const head = tokens.shift() || '';
+  const bm = splitBrandModel(head);
+  out.brand = bm.brand;
+  out.model = bm.model;
+  if (!out.brand) out.review.push('brand');
+  if (!out.model) out.review.push('model');
+  if (bm.brand || bm.model) out.parsed += 1;
+
+  // الباقي = مواصفات
+  const specBits = tokens.map((t) => t.replace(/[()]/g, '').trim()).filter(Boolean);
+  if (specBits.length) { out.specs = specBits.join(' · '); out.parsed += 1; }
+
+  // السطور التانية
+  const labelLines = [];
+  for (const line of lines.slice(1)) {
+    const l = line.replace(/^\s*(الملصق|ملصق)\s*[:：]\s*/i, '');
+    const countryM = l.match(/(?:صناعة|بلد\s*المنشأ|بلد\s*المنشا|made\s*in)\s*[:：]?\s*([^·•|]+)/i);
+    const dotM = l.match(/DOT\s*(\d{4})/i);
+    const weekM = l.match(/(?:أسبوع|اسبوع|week)\s*(\d{1,2})\s*(?:سنة|سنه)?\s*(20\d{2})/i);
+    const yearM = l.match(/(?:تاريخ\s*التصنيع|سنة\s*التصنيع)\s*[:：]?\s*((?:19|20)\d{2})/);
+    let used = false;
+    if (countryM) {
+      out.country = countryM[1].replace(/[:：]/g, '').trim();
+      used = true;
+    }
+    if (dotM) {
+      out.mdate = dotM[1];
+      used = true;
+    } else if (weekM) {
+      out.mdate = `${String(weekM[1]).padStart(2, '0')}${weekM[2].slice(2)}`;
+      used = true;
+    } else if (yearM) {
+      out.mdate = yearM[1];
+      used = true;
+    }
+    const qtyM = l.match(/(?:الكمية|الكميه|العدد|qty|quantity)\s*[:：]\s*(\d+)/i);
+    if (qtyM) out.qty = parseInt(qtyM[1], 10);
+    if (LABEL_WORDS.test(l) && !countryM && !dotM) {
+      labelLines.push(line.trim());
+    } else if (!used && l && !LABEL_WORDS.test(l)) {
+      out.leftover.push(line.trim());
+    }
+  }
+  if (labelLines.length) out.label = labelLines.join(' · ');
+  if (!out.country) out.review.push('country');
+  if (!out.mdate) out.review.push('mdate');
+  return out;
+}
+
 // يفك بلوك حقول كامل، أو سطر واحد مختصر
 export function parsePasteBlock(text) {
   const raw = String(text || '').trim();
@@ -488,6 +593,17 @@ export function parsePasteBlock(text) {
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const kvLines = lines.filter((l) => /^[^:：]{2,40}[:：]/.test(l));
 
+  // الشكل التلات سطور: سطر فيه · ومقاس — حتى لو قبله كلام أو بعده كلام
+  const triIdx = lines.findIndex((l) => /[·•|]/.test(l) && SIZE_IN_TOKEN.test(l));
+  if (triIdx >= 0) {
+    const slice = lines.slice(triIdx, triIdx + 3);
+    const tri = parsePasteTriple(slice.join('\n'));
+    const q = raw.match(/(?:الكمية|الكميه|العدد|qty|quantity)\s*[:：]\s*(\d+)/i);
+    if (q) tri.qty = parseInt(q[1], 10);
+    tri.leftover = lines.filter((l) => !slice.includes(l)).slice(0, 6);
+    return tri;
+  }
+
   if (kvLines.length) {
     res.mode = 'block';
     for (const line of lines) {
@@ -497,6 +613,7 @@ export function parsePasteBlock(text) {
       const value = (m[2] || '').trim();
       if (!field) { res.leftover.push(line); continue; }
       res.parsed += 1;
+      if (!value) continue;            // قيمة فاضية = الحقل مش موجود، مش «يحتاج مراجعة»
       if (field === 'name') { res.nameLine = value; continue; }
       if (field === 'type') {
         if (isReviewValue(value)) { res.review.push('runflat'); continue; }
@@ -574,8 +691,41 @@ const ICONS = {
   down: '<path d="M12 4v15M6 13l6 6 6-6"/>',
 };
 
-export const APP_VERSION = '1.4.1';
-export const BUILD_DATE = '2026-12-29';
+// ---- تنظيف الأصناف اللي اتلوثت من اللصق القديم (اسم الموديل فيه وقود/ضجيج/صناعة) ----
+const JUNK_RE = /(وقود|تماسك|ضجيج|صناعة|بلد\s*المنشأ|فئة|DOT|أسبوع|اسبوع|سنة|سنه|dB|DB)/;
+const SPEC_TOKEN_RE = /^(XL|ZR|R-F|RF|RFT|MOE|MO|MFS|AO|SEAL\s*INSIDE|S-I|SI|\*|\(\*\)|\d{2,3}[A-Z]{1,2}|\d{2}[A-Z])$/i;
+
+export function isPollutedItem(it) {
+  const model = String(it && it.model || '');
+  const specs = String(it && it.specs || '');
+  return JUNK_RE.test(model) || /RUNFLAT|RUN FLAT/i.test(model) || JUNK_RE.test(specs);
+}
+
+export function cleanPollutedItem(it) {
+  const modelRaw = String(it.model || '');
+  const specsRaw = String(it.specs || '');
+  let model = modelRaw;
+  const cut = modelRaw.search(JUNK_RE);
+  if (cut > 0) model = modelRaw.slice(0, cut);
+  model = model.replace(/\b(RUNFLAT|RUN\s*FLAT|R-F)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+
+  const pool = [specsRaw, modelRaw.slice(cut > 0 ? cut : modelRaw.length)]
+    .join(' · ')
+    .split(/[·•|,]+|\s+/)
+    .map((t) => t.replace(/[()]/g, '').trim())
+    .filter(Boolean);
+  const keep = [];
+  for (const tok of pool) {
+    if (!SPEC_TOKEN_RE.test(tok)) continue;
+    const up = tok.toUpperCase();
+    if (keep.some((k) => k.toUpperCase() === up)) continue;
+    keep.push(tok);
+  }
+  return { model, specs: keep.join(' ') };
+}
+
+export const APP_VERSION = '1.4.0';
+export const BUILD_DATE = '2026-12-27';
 
 export function icon(name, size = 20) {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:-0.18em">${ICONS[name] || ''}</svg>`;
