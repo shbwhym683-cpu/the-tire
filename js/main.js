@@ -15,7 +15,7 @@ import {
 import {
   esc, fmtNum, fmtDateTime, itemName, batchLabel, sizeLabel, parseSizeInput, icon,
   toCSV, downloadText, downloadBlob, blobToDataURL, dataURLToBlob, todayISO, uid,
-  parsePasteLine, parsePasteBlock, normalizeMdate, cleanSpecsList, isPollutedItem, cleanPollutedItem, isRunflatText,
+  parsePasteLine, parsePasteBlock, normalizeMdate, cleanSpecsList, isPollutedItem, cleanPollutedItem, isRunflatText, makeThumb,
 } from './util.js';
 
 const app = document.getElementById('app');
@@ -199,11 +199,18 @@ function scrollToBatches() {
 
 // ---------- المزامنة ----------
 async function refreshSyncState() {
+  const st = sync.status();
+  let photoText = '—';
+  try {
+    const ps = await sync.photoStats();
+    photoText = `${(ps.bytes / 1024 / 1024).toFixed(1)} ميجا من ${Math.round(ps.budget / 1024 / 1024)} ميجا`;
+  } catch (e) { /* ignore */ }
   ui.sync = {
     configured: sync.configured(),
     room: await sync.getRoom(),
     pending: await sync.pendingCount(),
-    ...sync.status(),
+    photoText,
+    ...st,
   };
 }
 
@@ -279,6 +286,28 @@ async function applyRemoteEntry(entry) {
       if (Number(batch.qty) !== qty) await updateBatch(batch.id, { qty });
       return;
     }
+    if (entry.kind === 'image') {
+      const item = findItemBySyncKey(entry.itemKey);
+      if (!item) return;
+      if (state.images.some((im) => im.id === entry.id)) return;
+      const d = entry.data || {};
+      const payload = await sync.fetchPhoto(entry.id);
+      if (!payload || !payload.data) return;
+      const blob = dataURLToBlob(payload.data);
+      const thumb = await makeThumb(blob);
+      const row = {
+        id: entry.id, itemId: item.id,
+        batchId: null,
+        blob, thumb, caption: d.caption || '',
+        name: d.name || '', type: d.type || 'image/jpeg',
+        createdAt: d.createdAt || new Date().toISOString(),
+        remote: true,
+      };
+      await dbjs.put('images', row);
+      state.images.push(row);
+      buildIndex();
+      return;
+    }
     if (entry.kind === 'move') {
       const item = findItemBySyncKey(entry.itemKey);
       if (!item) return;
@@ -325,6 +354,10 @@ async function migrateIntoRoom() {
       const key = sync.batchKey(sync.itemKey(it), b);
       await sync.bumpBase(key, Number(b.qty) || 0);
       await sync.notifyBatch(it, b, Number(b.qty) || 0);
+    }
+    for (const img of imagesOf(it.id)) {
+      const b = img.batchId ? state.batches.find((x) => x.id === img.batchId) : null;
+      await sync.notifyImage(img, it, b);
     }
   }
   await sync.flush();
