@@ -2,11 +2,11 @@
 import {
   state, searchItems, statusOf, STATUS_LABEL, stats, recentMovements,
   batchesOf, imagesOf, batchImages, imageById, itemById, itemTotal, minQtyOf,
-} from './store.js?v=1.4.1';
+} from './store.js';
 import {
   esc, fmtNum, fmtDateTime, fmtDateShort, sizeLabel, itemName, batchLabel, toAsciiDigits, icon, mdateLabel,
-  APP_VERSION, BUILD_DATE, cleanSpecsList, mdateShort,
-} from './util.js?v=1.4.1';
+  APP_VERSION, BUILD_DATE, cleanSpecsList, mdateShort, isPollutedItem,
+} from './util.js';
 
 export const ui = {
   query: '', status: 'all', sort: 'relevance',
@@ -94,14 +94,10 @@ export function viewHome() {
   return `
   <div class="searchbox">
     <span class="sicon">${icon('search', 20)}</span>
-    <input class="input" id="home-search" data-act="home-search" type="search" value="${esc(ui.query)}"
-      placeholder="ابحث بالمقاس أو الماركة أو الكود…" autocomplete="off" enterkeyhint="search">
-    <button class="iconbtn clear ${ui.query ? '' : 'hidden'}" data-act="clear-home-search" title="مسح">${icon('close', 13)}</button>
+    <input class="input" id="home-search" data-act="home-search" type="search"
+      placeholder="ابحث بالمقاس أو الماركة أو الكود…" autocomplete="off">
   </div>
 
-  <div id="home-results" class="${ui.query ? '' : 'hidden'}"></div>
-
-  <div id="home-main" class="${ui.query ? 'hidden' : ''}">
   <div class="stats">
     <div class="stat accent"><div class="v">${fmtNum(s.totalQty)}</div><div class="k">إجمالي الفرد</div></div>
     <div class="stat"><div class="v">${fmtNum(s.items)}</div><div class="k">عدد الأصناف</div></div>
@@ -133,25 +129,7 @@ export function viewHome() {
   <div class="card">
     ${alertList()}
   </div>
-  </div>
   `;
-}
-
-// نتايج البحث في الرئيسية بتترسم تحت الخانة على طول، من غير ما الشاشة تتغيّر
-// (عشان الخانة ما تفقدش الفوكس والكيبورد يقفل مع أول رقم).
-export function renderHomeSearch() {
-  const box = document.getElementById('home-results');
-  const main = document.getElementById('home-main');
-  if (!box || !main) return;
-  const has = !!String(ui.query || '').trim();
-  box.classList.toggle('hidden', !has);
-  main.classList.toggle('hidden', has);
-  const clear = document.querySelector('#home-search + .clear') || document.querySelector('.searchbox .clear');
-  if (clear) clear.classList.toggle('hidden', !has);
-  if (!has) { box.innerHTML = ''; return; }
-  const rows = searchItems(ui.query, { status: 'all', sort: 'relevance' });
-  box.innerHTML = `<div style="font-size:.85rem;color:var(--muted);margin:2px 0 8px">${countLine(rows)}</div>
-    ${rows.length ? rows.map(itemCard).join('') : emptySearch()}`;
 }
 
 function alertList() {
@@ -305,7 +283,7 @@ export function viewItem(id) {
       </div>`).join('')}
       <div class="add" data-act="pick-item-images" data-id="${id}">${icon('plus', 20)}</div>
     </div>
-    <div class="hint">اضغط على الصورة للتكبير والتنزيل. صور الصنف العامة (شكل الفردة، المقاس، الاستيكر).</div>
+    <div class="hint">اضغط على الصورة للتكبير والتنزيل. صور الصنف العامة (شكل الفردة، المقاس، الاستيكر).${ui.sync && ui.sync.room ? ' الصور على الجهاز ده بس ومش بتتزامن.' : ''}</div>
   </div>
 
   <div class="section-title"><h2>بيانات الصنف</h2><a class="more" href="#/edit/${id}">تعديل</a></div>
@@ -560,6 +538,46 @@ export function viewReports() {
 }
 
 // ================= الإعدادات =================
+function pollutedCount() {
+  try { return state.items.filter((it) => !it.archived && isPollutedItem(it)).length; } catch (e) { return 0; }
+}
+
+function syncBlock() {
+  const st = ui.sync || {};
+  if (!st.configured) {
+    return `<div style="font-size:.9rem;color:var(--muted)">المزامنة لسه مش متظبطة على السيرفر. التطبيق شغال عادي على الجهاز ده لوحده.</div>`;
+  }
+  if (!st.room) {
+    return `
+      <div style="font-size:.9rem;color:var(--muted);margin-bottom:10px">لو انت وشخص تاني عايزين تشوفوا نفس المخزون: اكتبوا نفس الكود على الجهازين مرة واحدة بس. اللي عنده بيانات دلوقتي يكتب الكود الأول ويدوس «ربط»، والتاني يكتب نفس الكود.</div>
+      <div class="field">
+        <label>كود الغرفة</label>
+        <input class="input" id="sync-code" placeholder="مثال: K7QM-4XTR-9PLB-2WSD" autocomplete="off" autocapitalize="characters" dir="ltr">
+      </div>
+      <div class="btn-row">
+        <button class="btn" data-act="sync-new-code">توليد كود جديد</button>
+        <button class="btn primary" data-act="sync-link">ربط</button>
+      </div>
+      <div class="hint">الكود ده هو مفتاح المخزون المشترك. متبعتوش لحد تاني.</div>`;
+  }
+  const stateTxt = st.state === 'error'
+    ? `<span style="color:#fecaca">مشكلة في الاتصال${st.error ? ': ' + esc(st.error) : ''}</span>`
+    : `<span style="color:#a7f3d0">متصل</span>`;
+  const last = st.lastPull ? fmtDateTime(st.lastPull) : '—';
+  const pending = Number(st.pending) || 0;
+  return `
+    <div class="kv"><span class="k">الحالة</span><span class="v">${stateTxt}</span></div>
+    <div class="kv"><span class="k">كود الغرفة</span><span class="v" dir="ltr" style="font-weight:900">${esc(st.room)}</span></div>
+    <div class="kv"><span class="k">آخر تحديث من السيرفر</span><span class="v">${esc(last)}</span></div>
+    <div class="kv"><span class="k">عمليات مستنية ترفع</span><span class="v">${fmtNum(pending)}</span></div>
+    <div class="btn-row" style="margin-top:10px">
+      <button class="btn" data-act="sync-now">مزامنة الآن</button>
+      <button class="btn" data-act="sync-copy">نسخ الكود</button>
+      <button class="btn danger" data-act="sync-unlink">فك الربط</button>
+    </div>
+    <div class="hint">الصور بتتخزن على الجهاز اللي ضافها بس — مش بتتزامن. البيانات والأرقام والدفعات بتتزامن.</div>`;
+}
+
 export function viewSettings() {
   const s = stats();
   return `
@@ -573,6 +591,17 @@ export function viewSettings() {
       <input class="input" data-act="default-min" value="${state.settings.defaultMin ?? 2}" inputmode="numeric">
       <div class="hint">أي صنف كميته أقل من أو تساوي الرقم ده يظهر «قارب على النفاد». تقدر تظبط حد مختلف لكل صنف من صفحته.</div>
     </div>
+  </div>
+
+  ${pollutedCount() ? `<div class="section-title"><h2>تنظيف الأسماء</h2></div>
+  <div class="card">
+    <div style="font-size:.9rem;color:var(--muted);margin-bottom:10px">فيه ${fmtNum(pollutedCount())} صنف اسمهم متلوث من لصق قديم (دخل في الموديل كلام زي «وقود C» أو «صناعة … سنة»). هنظف الاسم بس — كل البيانات والدفعات والكميات والصور زي ما هي.</div>
+    <button class="btn block" data-act="cleanup-preview">${icon('edit', 17)} معاينة التنظيف قبل التطبيق</button>
+  </div>` : ''}
+
+  <div class="section-title"><h2>المزامنة بين الأجهزة</h2></div>
+  <div class="card">
+    ${syncBlock()}
   </div>
 
   <div class="section-title"><h2>النسخ الاحتياطي</h2></div>
