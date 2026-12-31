@@ -59,6 +59,10 @@ export async function getRoom() {
   return (await db.getSetting('syncRoom', '')) || '';
 }
 
+export async function getSince() {
+  return (await db.getSetting('syncSince', '')) || '';
+}
+
 export async function getDevice() {
   let d = await db.getSetting('syncDevice', '');
   if (!d) { d = uid(); await db.setSetting('syncDevice', d); }
@@ -84,16 +88,32 @@ export async function roomId(code) {
 // ---------- مفاتيح موحّدة للطرفين ----------
 export function itemKey(it) {
   const parts = [
-    it.width || '', it.height || '', it.rim || '',
+    String(it.width || '').trim(), String(it.height || '').trim(), String(it.rim || '').trim(),
     normText(it.brand || ''), normText(it.model || ''),
-    it.runflat ? 'rf' : 'std',
-    cleanSpecsList(it.specs || '').map((t) => normText(t)).filter((t) => t && !/^(r|zr)$/.test(t)).sort().join(' '),
   ];
   return parts.join('~').replace(/[.#$/\[\]]/g, '-');
 }
 
 export function batchKey(itemK, b) {
-  return `${itemK}~${b.id || ''}`.replace(/[.#$/\[\]]/g, '-');
+  return [itemK, normText(b.country || ''), String(b.mdate || '')].join('~').replace(/[.#$/\[\]]/g, '-');
+}
+
+// أساس الكمية لكل دفعة: أكبر «رصيد افتتاحي» اتقال من أي جهاز (مش مجموع، عشان مايتضاعفش)
+async function baseMap() {
+  return (await db.getSetting('syncBase', {})) || {};
+}
+
+export async function bumpBase(key, value) {
+  const map = await baseMap();
+  const cur = Number(map[key]) || 0;
+  const next = Math.max(cur, Number(value) || 0);
+  if (next !== cur) { map[key] = next; await db.setSetting('syncBase', map); }
+  return next;
+}
+
+export async function baseOf(key) {
+  const map = await baseMap();
+  return Number(map[key]) || 0;
 }
 
 function keyOf(e) {
@@ -159,9 +179,11 @@ export async function notifyBatch(it, b, opening = 0) {
 }
 
 export async function notifyMove(it, m) {
+  const b = m.batch || m;
   await enqueue({
     kind: 'move', id: m.id, ts: new Date(m.at || Date.now()).getTime() || Date.now(),
-    itemKey: itemKey(it), batchKey: batchKey(itemKey(it), m.batch || m),
+    itemKey: itemKey(it), batchKey: batchKey(itemKey(it), b),
+    data: { country: b.country || '', mdate: b.mdate || '' },
     type: m.type, qty: Number(m.qty) || 0, at: m.at, user: m.user || '', note: m.note || '',
   });
 }
