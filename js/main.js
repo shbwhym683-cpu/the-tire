@@ -3,18 +3,20 @@ import {
   state, loadAll, createItem, updateItem, addBatch, updateBatch, moveQty, setBatchQty,
   addImages, deleteImage, setArchived, deleteItemForever, itemById, itemTotal,
   batchesOf, imagesOf, batchImages, imageById, searchItems, stats, logMovement, findDuplicate,
-  withdrawFifo,
-} from './store.js?v=1.4.1';
+  withdrawFifo, addBatch as storeAddBatch, buildIndex,
+} from './store.js';
+import * as dbjs from './db.js';
+import * as sync from './sync.js';
 import {
   ui, viewHome, viewInventory, viewItem, viewItemForm, viewMovements, viewReports,
-  viewSettings, viewArchive, renderItemList, renderHomeSearch, renderMovements, movRow, titleFor,
+  viewSettings, viewArchive, renderItemList, renderMovements, movRow, titleFor,
   imgURL, thumbURL, forgetImage, itemCard,
-} from './views.js?v=1.4.1';
+} from './views.js';
 import {
   esc, fmtNum, fmtDateTime, itemName, batchLabel, sizeLabel, parseSizeInput, icon,
   toCSV, downloadText, downloadBlob, blobToDataURL, dataURLToBlob, todayISO, uid,
-  parsePasteLine, parsePasteBlock, normalizeMdate, cleanSpecsList,
-} from './util.js?v=1.4.1';
+  parsePasteLine, parsePasteBlock, normalizeMdate, cleanSpecsList, isPollutedItem, cleanPollutedItem, isRunflatText,
+} from './util.js';
 
 const app = document.getElementById('app');
 const modalRoot = document.getElementById('modal-root');
@@ -33,61 +35,16 @@ export function toast(msg, kind = '') {
 }
 
 // ---------- نوافذ ----------
-// كل نافذة مفتوحة بنسجل معاها خطوة في هيستوري المتصفح، عشان زرار/إيماءة الرجوع
-// في الأندرويد تقفل النافذة زي زرار ✕ بالظبط، بدل ما تعمل حاجة أو تخرج من التطبيق.
-let modalGuard = false;
-let ignorePops = 0;
-
-function hideModalDom() {
-  modalRoot.innerHTML = '';
-  document.body.style.overflow = '';
-  const ae = document.activeElement;
-  if (ae && ae !== document.body && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
-    try { ae.blur(); } catch (e) { /* ignore */ }
-  }
-}
-
-function pushModalGuard() {
-  try { history.pushState({ __modal: 1 }, '', location.href); modalGuard = true; }
-  catch (e) { modalGuard = false; }
-}
-
-function popModalGuard() {
-  if (!modalGuard) return;
-  modalGuard = false;
-  ignorePops += 1;
-  try { history.back(); } catch (e) { ignorePops = Math.max(0, ignorePops - 1); }
-}
-
 function openModal(html) {
-  const wasOpen = !!modalRoot.innerHTML;
   modalRoot.innerHTML = `<div class="modal-backdrop" data-act="backdrop"><div class="modal">${html}</div></div>`;
   document.body.style.overflow = 'hidden';
-  if (!wasOpen) pushModalGuard();
 }
 
 export function closeModal() {
-  const wasOpen = !!modalRoot.innerHTML;
-  hideModalDom();
+  modalRoot.innerHTML = '';
+  document.body.style.overflow = '';
   if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(false); }
-  if (wasOpen) popModalGuard();
 }
-
-// رجوع المتصفح/الأندرويد: يقفل النافذة المفتوحة بدل ما يخرج من التطبيق
-window.addEventListener('popstate', () => {
-  if (ignorePops > 0) { ignorePops -= 1; return; }
-  if (modalRoot.innerHTML) {
-    modalGuard = false; // الخطوة اللي زودناها اتاكلت بالرجوع ده
-    hideModalDom();
-    if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(false); }
-    return;
-  }
-  // مفيش نافذة مفتوحة: لو الكيبورد مفتوح على خانة، اقفله الأول
-  const ae = document.activeElement;
-  if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
-    try { ae.blur(); } catch (e) { /* ignore */ }
-  }
-});
 
 function askConfirm({ title, text = '', okLabel = 'تأكيد', danger = false }) {
   return new Promise((resolve) => {
@@ -240,6 +197,120 @@ function scrollToBatches() {
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// ---------- المزامنة ----------
+async function refreshSyncState() {
+  ui.sync = {
+    configured: sync.configured(),
+    room: await sync.getRoom(),
+    pending: await sync.pendingCount(),
+    ...sync.status(),
+  };
+}
+
+async function initSync() {
+  await refreshSyncState();
+  sync.setApplier(applyRemoteEntry);
+  sync.onStatus(async () => {
+    await refreshSyncState();
+    if (parseRoute().name === 'settings') render({ keepScroll: true });
+  });
+  if (sync.configured() && ui.sync.room) {
+    try { await sync.start(); } catch (e) { /* ignore */ }
+    await refreshSyncState();
+  }
+}
+
+function findItemBySyncKey(key) {
+  return state.items.find((it) => sync.itemKey(it) === key) || null;
+}
+
+function batchIdFromKey(key) {
+  const parts = String(key || '').split('~');
+  return parts[parts.length - 1] || '';
+}
+
+async function applyRemoteEntry(entry) {
+  if (!entry || !entry.kind) return;
+  await sync.withRemote(async () => {
+    if (entry.kind === 'item') {
+      const d = entry.data || {};
+      const local = findItemBySyncKey(entry.key);
+      if (!local) {
+        await createItem({
+          width: d.width || '', height: d.height || '', rim: d.rim || '',
+          brand: d.brand || '', model: d.model || '', runflat: !!d.runflat,
+          specs: d.specs || '', notes: d.notes || '', code: d.code || '',
+          minQty: d.minQty == null ? null : Number(d.minQty),
+          archived: !!d.archived,
+          createdAt: d.createdAt || new Date().toISOString(),
+        });
+        return;
+      }
+      const patch = {};
+      for (const [k, v] of Object.entries(d)) {
+        const cur = local[k];
+        if ((cur === '' || cur == null) && v !== '' && v != null) patch[k] = v;
+      }
+      if (Object.keys(patch).length) await updateItem(local.id, patch);
+      return;
+    }
+    if (entry.kind === 'batch') {
+      const item = findItemBySyncKey(entry.itemKey);
+      if (!item) return;
+      const id = batchIdFromKey(entry.key);
+      const existing = state.batches.find((b) => b.id === id);
+      if (existing) return;
+      await storeAddBatch(item.id, {
+        id,
+        country: (entry.data && entry.data.country) || '',
+        mdate: (entry.data && entry.data.mdate) || '',
+        qty: Number(entry.opening) || 0,
+        createdAt: (entry.data && entry.data.createdAt) || new Date().toISOString(),
+      });
+      return;
+    }
+    if (entry.kind === 'move') {
+      const item = findItemBySyncKey(entry.itemKey);
+      if (!item) return;
+      const id = batchIdFromKey(entry.batchKey);
+      const batch = state.batches.find((b) => b.id === id);
+      if (!batch) return;
+      if (state.movements.some((m) => m.id === entry.id)) return;
+      const before = Number(batch.qty) || 0;
+      const delta = entry.type === 'in' ? Number(entry.qty) || 0 : -(Number(entry.qty) || 0);
+      const after = Math.max(0, before + delta);
+      const itemBefore = itemTotal(item.id);
+      await updateBatch(batch.id, { qty: after });
+      const row = {
+        id: entry.id,
+        at: entry.at || new Date(entry.ts || Date.now()).toISOString(),
+        user: entry.user || '', note: entry.note || '',
+        itemId: item.id, itemName: itemName(item), batchId: batch.id,
+        batchLabel: [batch.country, batch.mdate].filter(Boolean).join(' • ') || 'دفعة',
+        type: entry.type, qty: Number(entry.qty) || 0,
+        before, after, itemBefore, itemAfter: itemTotal(item.id),
+      };
+      await dbjs.put('movements', row);
+      state.movements.push(row);
+      buildIndex();
+    }
+  });
+  render({ keepScroll: true });
+}
+
+async function migrateIntoRoom() {
+  const now = new Date().toISOString();
+  await dbjs.setSetting('syncSince', now);
+  const items = state.items.slice();
+  for (const it of items) {
+    await sync.notifyItem(it);
+    for (const b of batchesOf(it.id)) {
+      await sync.notifyBatch(it, b, Number(b.qty) || 0);
+    }
+  }
+  await sync.flush();
+}
+
 async function updateStorage() {
   const el = document.getElementById('storage-size');
   if (!el) return;
@@ -341,6 +412,9 @@ function openDuplicateModal(dup, form) {
   const bs = batchesOf(dup.id);
   const countries = [...new Set(bs.map((b) => b.country).filter(Boolean))].join(' / ') || '—';
   const dates = [...new Set(bs.map((b) => b.mdate).filter(Boolean))].join(' / ') || '—';
+  const fdSpecs = cleanSpecsList(String(fd.get('specs') || '')).join(' · ');
+  const oldSpecs = cleanSpecsList(dup.specs).join(' · ');
+  const specsDiff = fdSpecs && oldSpecs && fdSpecs !== oldSpecs ? { old: oldSpecs, now: fdSpecs } : null;
   openModal(`
     <h3>الصنف موجود بالفعل</h3>
     <div class="sub">نفس المقاس والماركة والموديل والمواصفات موجودين في المخزن — مش هنعمل صنف مكرر.</div>
@@ -359,9 +433,13 @@ function openDuplicateModal(dup, form) {
       <button class="btn primary" data-act="dup-add" data-id="${dup.id}">${qty ? `إضافة ${fmtNum(qty)} على الكمية الموجودة` : 'إضافة كمية على الصنف ده'}</button>
     </div>
     <div class="btn-row" style="margin-top:8px">
-      <button class="btn" data-act="dup-open" data-id="${dup.id}">افتح الصنف</button>
+      <button class="btn" data-act="dup-open" data-id="${dup.id}">افتح الصنف الموجود</button>
+      <button class="btn" data-act="dup-new">أضف كصنف منفصل</button>
+    </div>
+    <div class="btn-row" style="margin-top:8px">
       <button class="btn ghost" data-act="close-modal">رجوع للتعديل</button>
     </div>
+    ${specsDiff ? `<div class="hint" style="color:var(--warn)">المواصفات مختلفة: الموجود «${esc(specsDiff.old)}» — الجديد «${esc(specsDiff.now)}». لو ده منتج مختلف فعلاً اختار «أضف كصنف منفصل».</div>` : ''}
     ${country || mdate || qty ? `<div class="hint">هيتم إنشاء دفعة جديدة (${esc(country || 'بدون بلد')} • ${esc(mdate || 'بدون تاريخ')}) بكمية ${fmtNum(qty)}.</div>` : ''}
   `);
 }
@@ -505,7 +583,7 @@ async function doRestore() {
     okLabel: 'استرجاع', danger: true,
   });
   if (!ok) return;
-  const db = await import('./db.js?v=1.4.1');
+  const db = await import('./db.js');
   await db.clear('items'); await db.clear('batches'); await db.clear('movements'); await db.clear('images');
   await db.putMany('items', data.items || []);
   await db.putMany('batches', data.batches || []);
@@ -539,7 +617,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (act === 'close-modal') { closeModal(); return; }
-  if (act === 'confirm-yes') { const r = confirmResolve; confirmResolve = null; hideModalDom(); popModalGuard(); if (r) r(true); return; }
+  if (act === 'confirm-yes') { const r = confirmResolve; confirmResolve = null; modalRoot.innerHTML = ''; document.body.style.overflow = ''; if (r) r(true); return; }
   if (act === 'confirm-no') { closeModal(); return; }
 
   if (act === 'go') { location.hash = el.dataset.href; return; }
@@ -549,13 +627,6 @@ document.addEventListener('click', async (e) => {
   if (act === 'filter') { ui.status = el.dataset.status; render(); return; }
   if (act === 'mov-type') { ui.movType = el.dataset.v; render(); return; }
   if (act === 'clear-search') { ui.query = ''; render(); return; }
-  if (act === 'clear-home-search') {
-    ui.query = '';
-    const inp = document.getElementById('home-search');
-    if (inp) { inp.value = ''; inp.focus(); }
-    renderHomeSearch();
-    return;
-  }
 
   if (act === 'open-batches') {
     ui.jumpBatches = id;
@@ -586,7 +657,7 @@ document.addEventListener('click', async (e) => {
     const files = await pickFiles();
     if (!files.length) return;
     if (act === 'pick-form-images') {
-      const { compressImage, makeThumb } = await import('./util.js?v=1.4.1');
+      const { compressImage, makeThumb } = await import('./util.js');
       captureDraft(document.querySelector('form[data-form="item"]'));
       for (const f of files) {
         const blob = await compressImage(f);
@@ -649,6 +720,10 @@ document.addEventListener('click', async (e) => {
     if (p.width || p.height || p.rim) {
       const sizeEl = form.querySelector('#f-size');
       if (sizeEl) sizeEl.value = `${p.width || '?'}/${p.height || '?'}/${p.rim || '?'}`;
+    }
+    if (p.label) {
+      const notesEl = form.querySelector('[name="notes"]');
+      if (notesEl && !notesEl.value.trim()) notesEl.value = p.label.replace(/^\s*(الملصق|ملصق)\s*[:：]\s*/i, '');
     }
     if (p.runflat !== null) {
       const b = form.querySelector(`[data-act="seg-runflat"][data-v="${p.runflat ? '1' : '0'}"]`);
@@ -776,6 +851,14 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
+  if (act === 'dup-new') {
+    closeModal();
+    const form = document.querySelector('form[data-form="item"]');
+    if (!form) return;
+    form.dataset.forceNew = '1';
+    form.requestSubmit();
+    return;
+  }
   if (act === 'dup-open') { closeModal(); location.hash = `#/item/${id}`; return; }
 
   if (act === 'force-update') {
@@ -792,6 +875,95 @@ document.addEventListener('click', async (e) => {
 
   if (act === 'export-report') { exportReport(el.dataset.report); return; }
   if (act === 'print') { window.print(); return; }
+  if (act === 'cleanup-preview') {
+    const items = state.items.filter((it) => !it.archived && isPollutedItem(it));
+    if (!items.length) { toast('مفيش أصناف محتاجة تنظيف', 'ok'); return; }
+    const rows = items.map((it) => ({ it, fix: cleanPollutedItem(it) }));
+    openModal(`
+      <h3>تنظيف أسماء ${fmtNum(rows.length)} صنف</h3>
+      <div class="sub">الاسم بس هو اللي هيتغير. الكميات والدفعات والصور والحركات مش هتتلمس، ومفيش أي حذف.</div>
+      <div style="max-height:50vh;overflow:auto;margin-top:10px">
+        ${rows.map(({ it, fix }) => `
+          <div class="card" style="padding:10px">
+            <div class="kv"><span class="k">قبل</span><span class="v" style="font-size:.82rem">${esc(itemName(it))}</span></div>
+            <div class="kv"><span class="k">بعد</span><span class="v" style="font-size:.82rem;color:var(--accent-2)">${esc(itemName({ ...it, ...fix, runflat: it.runflat || isRunflatText((it.model || '') + ' ' + (it.specs || '')) }))}</span></div>
+          </div>`).join('')}
+      </div>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn primary" data-act="cleanup-apply">طبّق التنظيف</button>
+        <button class="btn ghost" data-act="close-modal">إلغاء</button>
+      </div>
+    `);
+    return;
+  }
+  if (act === 'cleanup-apply') {
+    const items = state.items.filter((it) => !it.archived && isPollutedItem(it));
+    let n = 0;
+    for (const it of items) {
+      const fix = cleanPollutedItem(it);
+      const patch = {};
+      if (fix.model && fix.model !== it.model) patch.model = fix.model;
+      if (fix.specs !== String(it.specs || '')) patch.specs = fix.specs;
+      if (!it.runflat && isRunflatText((it.model || '') + ' ' + (it.specs || ''))) patch.runflat = true;
+      if (Object.keys(patch).length) { await updateItem(it.id, patch); n += 1; }
+    }
+    closeModal();
+    render({ keepScroll: true });
+    toast(`تم تنظيف ${fmtNum(n)} صنف — مفيش أي بيانات اتغيرت غير الاسم`, 'ok');
+    return;
+  }
+  if (act === 'sync-new-code') {
+    const el2 = document.getElementById('sync-code');
+    if (el2) { el2.value = sync.newCode(); el2.focus(); el2.select(); }
+    return;
+  }
+  if (act === 'sync-link') {
+    const el2 = document.getElementById('sync-code');
+    const code = (el2 && el2.value || '').trim();
+    if (code.length < 8) { toast('اكتب كود الغرفة كامل', 'err'); return; }
+    toast('بجهّز المزامنة…');
+    try {
+      await sync.link(code);
+      await migrateIntoRoom();
+      await refreshSyncState();
+      render({ keepScroll: true });
+      toast('تم الربط — البيانات اتزامنت', 'ok');
+    } catch (err) {
+      toast('مش عارف أربط: ' + (err && err.message ? err.message : ''), 'err');
+    }
+    return;
+  }
+  if (act === 'sync-now') {
+    await sync.flush();
+    const res = await sync.pull();
+    await refreshSyncState();
+    render({ keepScroll: true });
+    toast(res.error ? 'المزامنة محتاجة نت' : 'تمت المزامنة', res.error ? 'err' : 'ok');
+    return;
+  }
+  if (act === 'sync-copy') {
+    const room = await sync.getRoom();
+    try {
+      await navigator.clipboard.writeText(room);
+      toast('تم نسخ الكود', 'ok');
+    } catch (e) {
+      toast(room, 'ok');
+    }
+    return;
+  }
+  if (act === 'sync-unlink') {
+    const ok = await askConfirm({
+      title: 'فك الربط',
+      text: 'هيتوقف التزامن على الجهاز ده. بياناتك كلها هتفضل موجودة زي ما هي، والصور كمان.',
+      okLabel: 'فك الربط', danger: true,
+    });
+    if (!ok) return;
+    await sync.unlink();
+    await refreshSyncState();
+    render({ keepScroll: true });
+    toast('تم فك الربط — البيانات لسه على الجهاز', 'ok');
+    return;
+  }
   if (act === 'backup') { await doBackup(); return; }
   if (act === 'restore') { await doRestore(); return; }
   if (act === 'install') { await doInstall(); return; }
@@ -821,10 +993,8 @@ document.addEventListener('input', (e) => {
     return;
   }
   if (act === 'home-search') {
-    // البحث في الرئيسية بيعرض النتايج في نفس الشاشة — مفيش تنقّل،
-    // فالخانة والكيبورد بيفضلوا شغالين لحد ما يخلص الرقم اللي بيكتبه.
     ui.query = el.value;
-    renderHomeSearch();
+    if (el.value.trim()) location.hash = '#/inventory';
     return;
   }
   if (act === 'mov-search') { ui.movQuery = el.value; renderMovements(); return; }
@@ -857,14 +1027,14 @@ document.addEventListener('change', async (e) => {
   if (act === 'mov-from') { ui.movFrom = el.value; renderMovements(); return; }
   if (act === 'mov-to') { ui.movTo = el.value; renderMovements(); return; }
   if (act === 'user-name') {
-    const db = await import('./db.js?v=1.4.1');
+    const db = await import('./db.js');
     state.settings.userName = el.value.trim() || 'المدير';
     await db.setSetting('userName', state.settings.userName);
     toast('تم حفظ الاسم', 'ok');
     return;
   }
   if (act === 'default-min') {
-    const db = await import('./db.js?v=1.4.1');
+    const db = await import('./db.js');
     const v = Math.max(0, parseInt(el.value, 10) || 0);
     state.settings.defaultMin = v;
     await db.setSetting('defaultMin', v);
@@ -913,18 +1083,9 @@ document.addEventListener('submit', async (e) => {
         return;
       }
       const editingId = form.dataset.id;
-      if (!editingId) {
+      if (!editingId && !form.dataset.forceNew) {
         const dup = findDuplicate(data);
-        if (dup) {
-          ui.pendingImages.forEach((p) => URL.revokeObjectURL(p.url));
-          ui.pendingImages = [];
-          ui.formDraft = null;
-          try { sessionStorage.removeItem('tireFormDraft'); } catch (e) { /* ignore */ }
-          location.hash = `#/item/${dup.id}`;
-          render();
-          toast('الصنف موجود بالفعل — فتحنالك الصنف الموجود، ضيف الكمية من هناك', 'ok');
-          return;
-        }
+        if (dup) { openDuplicateModal(dup, form); return; }
       }
       let itemId;
       if (editingId) {
@@ -1073,6 +1234,7 @@ async function boot() {
   }
   if (!location.hash) location.hash = '#/';
   render();
+  initSync().then(() => { if (parseRoute().name === 'settings') render({ keepScroll: true }); }).catch(() => {});
   if ('serviceWorker' in navigator) {
     try {
       const hadController = !!navigator.serviceWorker.controller;
