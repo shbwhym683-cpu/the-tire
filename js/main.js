@@ -203,7 +203,9 @@ async function refreshSyncState() {
   let photoText = '—';
   try {
     const ps = await sync.photoStats();
+    const localOnly = await sync.localOnlyPhotos();
     photoText = `${(ps.bytes / 1024 / 1024).toFixed(1)} ميجا من ${Math.round(ps.budget / 1024 / 1024)} ميجا`;
+    if (localOnly) photoText += ` · ${localOnly} صورة على الجهاز ده بس`;
   } catch (e) { /* ignore */ }
   ui.sync = {
     configured: sync.configured(),
