@@ -256,6 +256,10 @@ export async function logMovement(entry) {
     note: '',
     ...entry,
   };
+  if (!sync.isApplying() && entry.synced !== false) {
+    const since = await sync.getSince();
+    if (since && String(row.at) >= since) row.synced = true;
+  }
   await db.put('movements', row);
   state.movements.push(row);
   if (!sync.isApplying() && entry.synced !== false) {
@@ -430,6 +434,13 @@ export function findDuplicate(data, excludeId = null) {
     return it;
   }
   return null;
+}
+
+// مجموع الحركات المتزامنة لدفعة (بعد الربط بس)
+export function syncedDelta(batchId) {
+  return state.movements
+    .filter((m) => m.batchId === batchId && m.synced)
+    .reduce((sum, m) => sum + (m.type === 'in' ? Number(m.qty) || 0 : -(Number(m.qty) || 0)), 0);
 }
 
 export function stats() {
