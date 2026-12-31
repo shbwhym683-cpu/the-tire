@@ -15,6 +15,11 @@ const FIREBASE = {
 
 const CONFIG = (typeof window !== 'undefined' && window.__TIRE_SYNC__) || FIREBASE;
 
+// حدود الصور: قاعدة البيانات المجانية 1 جيجا، بنسيب مساحة كبيرة للمخزون
+const PHOTO_MAX_BYTES = 600 * 1024;          // أكبر صورة واحدة تتزامن (بعد الضغط)
+const PHOTO_MAX_PER_ITEM = 6;                // أقصى عدد صور متزامنة للصنف
+const PHOTO_BUDGET_BYTES = (CONFIG && Number(CONFIG.photoCap)) || (200 * 1024 * 1024); // سقف الصور في الغرفة
+
 let applier = null;
 let applying = false;
 
@@ -186,6 +191,83 @@ export async function notifyMove(it, m) {
     data: { country: b.country || '', mdate: b.mdate || '' },
     type: m.type, qty: Number(m.qty) || 0, at: m.at, user: m.user || '', note: m.note || '',
   });
+}
+
+function blobToDataURL(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = rej;
+    r.readAsDataURL(blob);
+  });
+}
+
+export async function photoUsage() {
+  return Number(await db.getSetting('syncPhotoBytes', 0)) || 0;
+}
+
+export async function photoStats() {
+  return {
+    bytes: await photoUsage(),
+    budget: PHOTO_BUDGET_BYTES,
+    maxPerItem: PHOTO_MAX_PER_ITEM,
+    maxOne: PHOTO_MAX_BYTES,
+  };
+}
+
+async function addPhotoBytes(n) {
+  const cur = await photoUsage();
+  await db.setSetting('syncPhotoBytes', cur + (Number(n) || 0));
+}
+
+export async function photosForItem(itemK) {
+  const list = (await db.getSetting('syncPhotoCount', {})) || {};
+  return Number(list[itemK]) || 0;
+}
+
+async function bumpPhotoCount(itemK) {
+  const list = (await db.getSetting('syncPhotoCount', {})) || {};
+  list[itemK] = (Number(list[itemK]) || 0) + 1;
+  await db.setSetting('syncPhotoCount', list);
+}
+
+// صورة: بنرفع الملف نفسه في مسار لوحده، والسجل بيشيل بيانات خفيفة بس
+export async function notifyImage(img, it, batch) {
+  if (!configured()) return false;
+  const room = await getRoom();
+  if (!room) return false;
+  try {
+    if (!img || !img.blob) return false;
+    if (img.blob.size > PHOTO_MAX_BYTES) return false;
+    const key = itemKey(it);
+    const used = await photoUsage();
+    if (used + img.blob.size > PHOTO_BUDGET_BYTES) return false;
+    if (await photosForItem(key) >= PHOTO_MAX_PER_ITEM) return false;
+    const data = await blobToDataURL(img.blob);
+    const path = `rooms/${await roomId(room)}/img/${img.id}`;
+    await put(path, { data, type: img.type || 'image/jpeg', bytes: img.blob.size });
+    await addPhotoBytes(img.blob.size);
+    await bumpPhotoCount(key);
+    await enqueue({
+      kind: 'image', id: img.id, itemKey: key,
+      data: {
+        name: img.name || '', type: img.type || 'image/jpeg', caption: img.caption || '',
+        createdAt: img.createdAt || new Date().toISOString(),
+        batchCountry: batch ? (batch.country || '') : '',
+        batchMdate: batch ? (batch.mdate || '') : '',
+        bytes: img.blob.size,
+      },
+    });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+export async function fetchPhoto(id) {
+  const room = await roomPath();
+  if (!room) return null;
+  return getJSON(`${room}/img/${id}`);
 }
 
 function itemData(it) {
