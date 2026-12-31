@@ -1,15 +1,16 @@
 // Service Worker — تشغيل بدون إنترنت
-const CACHE = 'tire-inventory-v1.4.1';
+const CACHE = 'tire-inventory-v1.4.0';
 const ASSETS = [
   './',
   'index.html',
-  'app.css?v=1.4.1',
+  'app.css?v=1.4.0',
   'manifest.webmanifest',
-  'js/main.js?v=1.4.1',
-  'js/store.js?v=1.4.1',
-  'js/views.js?v=1.4.1',
-  'js/db.js?v=1.4.1',
-  'js/util.js?v=1.4.1',
+  'js/main.js?v=1.4.0',
+  'js/store.js',
+  'js/views.js',
+  'js/db.js',
+  'js/util.js',
+  'js/sync.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
