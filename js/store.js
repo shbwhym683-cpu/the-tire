@@ -1,6 +1,7 @@
 // الحالة والعمليات: أصناف، دفعات، صور، حركات، بحث
-import * as db from './db.js?v=1.4.1';
-import { normText, normCompact, itemName, uid, sizeLabel, sizeVariants, compressImage, makeThumb, hasRunflatSpec, cleanSpecsList } from './util.js?v=1.4.1';
+import * as db from './db.js';
+import * as sync from './sync.js';
+import { normText, normCompact, itemName, uid, sizeLabel, sizeVariants, compressImage, makeThumb, hasRunflatSpec, cleanSpecsList } from './util.js';
 
 export const state = {
   items: [],
@@ -177,6 +178,7 @@ export async function createItem(data) {
   await db.put('items', item);
   state.items.push(item);
   buildIndex();
+  if (!sync.isApplying()) sync.notifyItem(item);
   return item;
 }
 
@@ -188,6 +190,7 @@ export async function updateItem(id, data) {
   const i = state.items.findIndex((x) => x.id === id);
   state.items[i] = next;
   buildIndex();
+  if (!sync.isApplying()) sync.notifyItem(next);
   return next;
 }
 
@@ -223,6 +226,10 @@ export async function addBatch(itemId, data) {
   batch.qty = Number(batch.qty) || 0;
   await db.put('batches', batch);
   state.batches.push(batch);
+  if (!sync.isApplying()) {
+    const it = itemById(itemId);
+    if (it) sync.notifyBatch(it, batch, Number(batch.qty) || 0);
+  }
   await updateItem(itemId, {}); // تحديث وقت التعديل
   buildIndex();
   return batch;
@@ -251,6 +258,11 @@ export async function logMovement(entry) {
   };
   await db.put('movements', row);
   state.movements.push(row);
+  if (!sync.isApplying() && entry.synced !== false) {
+    const it = itemById(row.itemId);
+    const b = state.batches.find((x) => x.id === row.batchId);
+    if (it && b) sync.notifyMove(it, { ...row, batch: b });
+  }
   return row;
 }
 
@@ -397,24 +409,24 @@ export function specsKey(specs) {
     .join(' ');
 }
 
-export function findDuplicate(data) {
+// التكرار = نفس المقاس بالظبط (عرض/ارتفاع/جنط) + نفس الماركة + نفس الموديل.
+// المواصفات مش جزء من الهوية: لو اختلفت بنورّيه الفرق في نافذة التكرار ويقرر بنفسه.
+export function findDuplicate(data, excludeId = null) {
   const w = String(data.width || '').trim();
   const h = String(data.height || '').trim();
   const r = String(data.rim || '').trim();
   const brand = normText(data.brand || '');
   const model = normText(data.model || '');
-  const specs = specsKey(data.specs);
-  const rf = !!data.runflat;
-  if (!w && !brand) return null;
+  if (!w || !h || !r) return null;      // مقاس ناقص = مفيش تكرار
+  if (!brand || !model) return null;    // ماركة أو موديل ناقص = مفيش تكرار
   for (const it of state.items) {
     if (it.archived) continue;
+    if (excludeId && it.id === excludeId) continue;
     if (String(it.width || '').trim() !== w) continue;
     if (String(it.height || '').trim() !== h) continue;
     if (String(it.rim || '').trim() !== r) continue;
     if (normText(it.brand || '') !== brand) continue;
     if (normText(it.model || '') !== model) continue;
-    if (specsKey(it.specs) !== specs) continue;
-    if (!!it.runflat !== rf) continue;
     return it;
   }
   return null;
