@@ -724,7 +724,7 @@ export function cleanPollutedItem(it) {
   return { model, specs: keep.join(' ') };
 }
 
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.4.1';
 export const BUILD_DATE = '2026-12-27';
 
 export function icon(name, size = 20) {
